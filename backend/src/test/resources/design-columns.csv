@@ -1,0 +1,93 @@
+officer,officer_id,bigint,required
+officer,login_name,character varying(80),required
+officer,password_hash,character varying(255),required
+officer,role,character varying(32),required
+officer,active,boolean,required
+assignment,assignment_id,bigint,required
+assignment,employee_ref,character varying(40),required
+assignment,employee_name,character varying(120),required
+assignment,device_ref,character varying(40),required
+assignment,client_ref,character varying(40),required
+assignment,project_ref,character varying(40),required
+assignment,start_date,date,required
+assignment,end_date,date,nullable
+policy,policy_id,bigint,required
+policy,client_ref,character varying(40),required
+policy,project_ref,character varying(40),required
+policy,version,character varying(40),required
+policy,effective_date,date,required
+rule,rule_id,bigint,required
+rule,policy_id,bigint,required
+rule,control_code,character varying(16),required
+rule,clause,character varying(200),required
+rule,operator,character varying(8),required
+rule,target_value,character varying(32),required
+rule,unit,character varying(16),nullable
+review,review_id,bigint,required
+review,assignment_id,bigint,required
+review,policy_id,bigint,required
+review,officer_id,bigint,required
+review,status,character varying(32),required
+review,confirmed_at,timestamp(3) with time zone,nullable
+review,revision,bigint,required
+review,created_at,timestamp(3) with time zone,required
+setting,setting_id,bigint,required
+setting,review_id,bigint,required
+setting,rule_id,bigint,required
+setting,observed_value,character varying(64),nullable
+setting,source,character varying(120),nullable
+setting,observed_at,timestamp(3) with time zone,nullable
+assessment,run_id,bigint,required
+assessment,review_id,bigint,required
+assessment,response_id,bigint,nullable
+assessment,run_no,integer,required
+assessment,assessed_at,timestamp(3) with time zone,required
+assessment,passed_count,integer,required
+finding,finding_id,bigint,required
+finding,run_id,bigint,required
+finding,setting_id,bigint,required
+finding,effective_value,character varying(64),required
+finding,outcome,character varying(16),required
+finding,reason,character varying(200),nullable
+correction,correction_id,bigint,required
+correction,run_id,bigint,required
+correction,owner_team,character varying(40),required
+correction,due_date,date,required
+correction,instructions,character varying(1000),required
+correction,status,character varying(20),required
+correction_item,item_id,bigint,required
+correction_item,correction_id,bigint,required
+correction_item,finding_id,bigint,required
+correction_item,requested_value,character varying(32),required
+response,response_id,bigint,required
+response,correction_id,bigint,required
+response,version,integer,required
+response,submitted_at,timestamp(3) with time zone,required
+response,decision,character varying(16),required
+response,return_reason,character varying(500),nullable
+evidence,evidence_id,bigint,required
+evidence,response_id,bigint,required
+evidence,item_id,bigint,required
+evidence,device_ref,character varying(40),required
+evidence,tester,character varying(120),required
+evidence,tested_at,timestamp(3) with time zone,required
+evidence,procedure,character varying(500),required
+evidence,observed_value,character varying(64),required
+evidence,result,character varying(300),required
+evidence,blob_key,character varying(400),required
+evidence_review,evidence_id,bigint,required
+evidence_review,officer_id,bigint,required
+evidence_review,opened_at,timestamp(3) with time zone,required
+evidence_review,reviewed_at,timestamp(3) with time zone,nullable
+approval,review_id,bigint,required
+approval,run_id,bigint,required
+approval,officer_id,bigint,required
+approval,approved_at,timestamp(3) with time zone,required
+audit_event,event_id,bigint,required
+audit_event,review_id,bigint,required
+audit_event,officer_id,bigint,nullable
+audit_event,actor_type,character varying(24),required
+audit_event,action,character varying(48),required
+audit_event,occurred_at,timestamp(3) with time zone,required
+audit_event,outcome,character varying(24),required
+audit_event,detail,character varying(1500),nullable
