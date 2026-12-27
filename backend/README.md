@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. The database schema is in place. There is no business logic or sign-in yet.
+Spring Boot 4.2.1 on Java 21. The database schema, JPA entities and repositories are in place. There is no business logic or sign-in yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -74,7 +74,7 @@ To change a local password, edit `backend/.env` (letters and digits, at least 20
 - It can update only the columns that a review step changes, such as `review.status` and `response.decision`.
 - It can delete nothing. `audit_event`, `finding`, `evidence`, `assessment`, `correction_item` and `approval` are append-only.
 
-When you add JPA entities, mark every other column `updatable = false`. Hibernate otherwise includes all columns in an update, and PostgreSQL rejects it.
+The JPA entities mark every other column `updatable = false`. `EntityMappingIT` fails if the entities and these rights differ.
 
 ## Database migrations
 
@@ -104,7 +104,7 @@ docker compose -f ../docker/compose.yaml $db -c "\dt"
 docker compose -f ../docker/compose.yaml $db -c "\d+ review"
 ```
 
-`.\mvnw.cmd verify` applies pending migrations to the local database, then tests them. `SchemaStructureIT` compares all 93 columns with `src/test/resources/design-columns.csv`, taken from the Detailed Design. Some tests roll back their data. The permission, rule and concurrency tests save fictional rows and then delete only those rows.
+`.\mvnw.cmd verify` applies pending migrations to the local database, then tests them. `SchemaStructureIT` compares all 93 columns with `src/test/resources/design-columns.csv`, taken from the Detailed Design. Some tests roll back their data. The permission, rule, concurrency and persistence tests save fictional rows and then delete only those rows.
 
 ## Integrity rules and transactions
 
@@ -120,13 +120,83 @@ The database rejects data that breaks these rules, whichever account writes it. 
 When you write services:
 
 - **Save a run and its five findings in one transaction.** The assessment is checked at commit, so the error appears when the transaction ends, not at the insert. Catch it outside the `@Transactional` method.
-- **Save an incomplete device record without a run.** Store only the `setting` rows. If a run is rejected, everything in its transaction is undone, including settings saved with it.
+- **Save an incomplete device record without a run.** Store only the `setting` rows, and audit it as `DRAFT_SAVED` with `INCOMPLETE`. If a run is rejected, everything in its transaction is undone, including settings saved with it.
 - **Save the approval last**, after the response, evidence marks, correction and recheck. It is checked immediately.
 - **Keep the default `READ COMMITTED` isolation.** Rule edits and confirmations of the same policy wait for each other, and so do new runs and approvals of the same review. The one that waits is then checked against what the other committed. This does not hold at `REPEATABLE READ`.
 
 V6 also checks existing records. If any break the rules, it lists them and applies nothing.
 
 The database does not check whether `PASS` or `GAP` is the correct result for a value, the order of status changes, the policy's effective date, or future dates. The application must.
+
+## Persistence conventions
+
+| Package | Contents |
+| --- | --- |
+| `entity` | 15 entities, one per table, covering all 93 columns |
+| `repository` | 15 repositories |
+| `common` | 10 enums, stored as text with exactly the names the database allows |
+
+**Entities**
+
+- Relationships are lazy and point from child to parent only. Nothing cascades. Read related data inside a transaction, or use a repository method that loads it with `@EntityGraph`.
+- Records that never change are marked `@Immutable` and have no setters. Hibernate ignores changes to them, and PostgreSQL refuses them.
+- `Officer`, `Assignment`, `Policy`, `Rule` and `Review` are preloaded, so they have no public constructor.
+- Methods such as `Review.changeStatus` only set values. Whether a step is allowed is for the service to decide.
+- Timestamps are `Instant`. The database keeps milliseconds, so truncate a new value with `truncatedTo(ChronoUnit.MILLIS)` before comparing it with a stored one.
+
+**Repositories**
+
+- They extend `Repository`, not `JpaRepository`, and declare only what the workflow needs. There are no delete methods.
+- To update a record, load it inside a transaction and change it. Hibernate writes the change at commit.
+- `ControlCode` is declared in the order BR-01 to BR-05. Rules, settings and findings are returned in no particular order, so sort by it before display.
+- For the audit history, start with `ScrollPosition.keyset()` and continue from the position of the last event received.
+
+**Revision**
+
+`Review.revision` is the optimistic lock. Every successful command must increase it by exactly one. A failed command leaves it unchanged.
+
+| The command | Load the review with |
+| --- | --- |
+| Changes the review, for example its status | `findByIdAndOfficerId` |
+| Leaves the review unchanged, for example marking a report | `findForRevisionIncrement` |
+| May do either, for example saving a draft again | `findByIdAndOfficerId`, then call `entityManager.lock(review, LockModeType.OPTIMISTIC_FORCE_INCREMENT)` only if nothing on the review will change |
+
+- Using `findForRevisionIncrement` and also changing the review increases the revision twice.
+- `findForRevisionIncrement` has no effect if the transaction has already loaded the review. Call it first, or use `entityManager.lock`.
+- Setting the status the review already has is not a change, so on its own it does not increase the revision.
+
+**`If-Match` check**
+
+Operations A06 to A14 send the last revision the browser saw as a quoted `If-Match` value. The service must do both checks, because each catches a different case:
+
+| Check | Done by | Catches |
+| --- | --- | --- |
+| `If-Match` equals `Review.revision` | The service | The review changed after the browser loaded it, but before this request |
+| Optimistic lock | Hibernate, at commit | Another request changed the review while this one was running |
+
+In each command:
+
+1. Load the review for the signed-in officer inside the transaction.
+2. Compare `If-Match` with its revision before checking the status or changing anything. If they differ, stop with 409 `STALE`.
+3. Make the changes and save the audit event in the same transaction.
+4. Outside the transaction, turn `ObjectOptimisticLockingFailureException` into the same 409 `STALE`.
+5. Return the new revision. It is final only after the commit.
+
+**Audit events**
+
+| Action | Outcome |
+| --- | --- |
+| `DRAFT_SAVED`: device settings saved while incomplete, so there is no run | `INCOMPLETE` |
+| `RUN_SAVED`: a completed assessment, with or without gaps | `SUCCESS` |
+| Every other action | `SUCCESS` |
+
+`AuditEvent` rejects other combinations. Sign-in and sign-out are not review events. They go to the application security log, which will be added with authentication.
+
+To run only the persistence tests:
+
+```powershell
+.\mvnw.cmd verify "-Dit.test=EntityMappingIT,RepositoryIT,PersistenceRulesIT"
+```
 
 ## Packages
 

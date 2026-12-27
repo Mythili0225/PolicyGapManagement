@@ -9,6 +9,8 @@ spring:
     password: ${DB_APP_PASSWORD}
     hikari:
       connection-init-sql: SET TIME ZONE 'UTC'
+      # The locks in migration V6 depend on this level.
+      transaction-isolation: TRANSACTION_READ_COMMITTED
   flyway:
     # Migrations use their own account. The runtime account cannot change the schema.
     user: ${DB_MIGRATION_USERNAME}
