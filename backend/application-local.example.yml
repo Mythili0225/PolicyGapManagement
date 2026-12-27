@@ -1,0 +1,11 @@
+# Local development profile. scripts/Initialize-LocalDatabase.ps1 copies this file to
+# src/main/resources/application-local.yml, which Git ignores. Keep passwords in backend/.env.
+spring:
+  config:
+    # The first path applies when starting from backend, the second from the repository root.
+    import:
+      - "optional:file:.env[.properties]"
+      - "optional:file:backend/.env[.properties]"
+
+server:
+  address: 127.0.0.1
