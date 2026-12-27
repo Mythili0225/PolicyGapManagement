@@ -21,7 +21,7 @@ class MigrationIT extends SchemaTestSupport {
 	@Test
 	void allMigrationsSucceeded() {
 		assertThat(flyway.info().pending()).isEmpty();
-		assertThat(history()).extracting(row -> row.get("version")).startsWith("1", "2", "3", "4", "5", "6");
+		assertThat(history()).extracting(row -> row.get("version")).startsWith("1", "2", "3", "4", "5", "6", "7");
 		assertThat(history()).extracting(row -> row.get("success")).containsOnly(true);
 		assertThat(history()).extracting(row -> row.get("installed_by")).containsOnly("policygap_migrator");
 		flyway.validate();

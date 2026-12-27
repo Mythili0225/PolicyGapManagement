@@ -1,0 +1,11 @@
+{
+  "source": "IT sample",
+  "observedAt": "2026-12-27T09:00:00+09:00",
+  "values": {
+    "USB": "ALLOWED",
+    "MAIL": "ALLOWED",
+    "LOCK": 15,
+    "DISK": "ENABLED",
+    "FIREWALL": "ENABLED"
+  }
+}

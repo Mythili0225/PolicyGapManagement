@@ -41,7 +41,7 @@ curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8081/api/v1/session
 # Compile and run the tests that need no database
 .\mvnw.cmd test
 
-# Run all tests, including those that use the local PostgreSQL container
+# Run all tests. They use the local PostgreSQL container and start a temporary one
 .\mvnw.cmd verify
 ```
 
@@ -88,8 +88,9 @@ Flyway applies the files in `src/main/resources/db/migration` when the applicati
 | `V4__add_comments.sql` | Table and column descriptions |
 | `V5__grant_runtime_access.sql` | Rights of the runtime account |
 | `V6__enforce_confirmation_and_approval.sql` | Makes confirmations final, and checks assessments and approvals |
+| `V7__add_bilingual_names.sql` | English and Japanese names of officers, employees and projects |
 
-Never edit a file once it has been applied: Flyway compares checksums and refuses to start. Add a new file instead, such as `V7__describe_the_change.sql`, and grant `${runtime_account}` the rights it needs on any new table. Never run Flyway `clean`. It deletes every table.
+Never edit a file once it has been applied: Flyway compares checksums and refuses to start. Add a new file instead, such as `V8__describe_the_change.sql`, and grant `${runtime_account}` the rights it needs on any new table. Never run Flyway `clean`. It deletes every table.
 
 To inspect the schema:
 
@@ -104,7 +105,67 @@ docker compose -f ../docker/compose.yaml $db -c "\dt"
 docker compose -f ../docker/compose.yaml $db -c "\d+ review"
 ```
 
-`.\mvnw.cmd verify` applies pending migrations to the local database, then tests them. `SchemaStructureIT` compares all 93 columns with `src/test/resources/design-columns.csv`, taken from the Detailed Design. Some tests roll back their data. The permission, rule, concurrency and persistence tests save fictional rows and then delete only those rows.
+`.\mvnw.cmd verify` applies pending migrations to the local database, then tests them. `SchemaStructureIT` compares all 98 columns with `src/test/resources/design-columns.csv`: 93 from the Detailed Design and the 5 name columns approved for V7. Some tests roll back their data. The permission, rule, concurrency and persistence tests save fictional rows and then delete only those rows.
+
+## Sample data
+
+Fictional demo records for local use. They are not a Flyway migration, and starting the application never adds them. The code is in the test sources, so it is not part of the packaged application. It only accepts a `DB_URL` on this computer.
+
+**Register**
+
+Start the backend once so that all migrations are applied, then run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/Register-SampleData.ps1
+```
+
+The script asks twice for a new password for `officer_demo`: at least 12 characters and at most 72 bytes. The input is hidden, and only a BCrypt hash is saved. For unattended use, set the environment variable `DEMO_OFFICER_PASSWORD` beforehand and remove it afterwards.
+
+Running it again is safe. Press Enter at the prompt, because the password is no longer needed. Existing records, review progress and the password are kept, and only missing records are added. If anything fails, nothing is saved. The script connects as `policygap_migrator`, because `policygap_app` may not add officers, assignments, policies or reviews.
+
+There is no command to change the password or reset the sample data yet.
+
+**Contents**
+
+| | Client A | Client B |
+| --- | --- | --- |
+| Project | `PRJ-001`, ERP Development / ERPシステム開発 | `PRJ-002`, Banking System / 銀行システム開発 |
+| Employee | `EMP-002`, Aoi Yamada / 山田 葵 | `EMP-001`, Arjun / アルジュン |
+| Device | `PC-002` | `PC-001` |
+| Assignment starts | 2026-12-01 | 2027-01-12 |
+| Agreement | `CNT-001 v1`, effective 2026-11-01 | `CNT-002 v1`, effective 2026-12-01 |
+| USB storage | `ALLOWED` | `BLOCKED` |
+| Personal email uploads | `BLOCKED` | `BLOCKED` |
+| Screen lock | At most 10 min | At most 5 min |
+| Disk encryption, firewall | `ENABLED` | `ENABLED` |
+| Review | `APPROVED`, revision 3, 5 of 5 passed | `REVIEW_REQUIREMENTS`, revision 0, not confirmed |
+
+The officer is `officer_demo`, Misaki Sato / 佐藤 美咲.
+
+Rows added: officer 1, assignment 2, policy 2, rule 10, review 2, setting 5, assessment 1, finding 5, approval 1, audit_event 3. That is 32 in total.
+
+Client B's device observations are not in the database, because settings are recorded only after the officer confirms the requirements. They are in `src/test/resources/sample-data/client-b-observations.json`, in the format of the A07 request. Assessing them should give 2 passes and 3 gaps (USB, email and screen lock).
+
+**Verify**
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8  # Shows Japanese correctly
+$db = "exec", "postgres", "psql", "-U", "policygap_user", "-d", "policygapmanagement_db"
+
+# Expected: Client A APPROVED with 5 passed, Client B REVIEW_REQUIREMENTS with none
+docker compose -f ../docker/compose.yaml $db -c "SELECT client_ref, employee_name, device_ref, status, revision, passed_count FROM review JOIN assignment USING (assignment_id) LEFT JOIN assessment USING (review_id) ORDER BY client_ref;"
+
+# Expected: both names for each client
+docker compose -f ../docker/compose.yaml $db -c "SELECT client_ref, employee_name, employee_name_ja, project_name, project_name_ja FROM assignment ORDER BY client_ref;"
+
+# Expected: officer_demo, Misaki Sato, 佐藤 美咲, active, bcrypt
+docker compose -f ../docker/compose.yaml $db -c "SELECT login_name, officer_name, officer_name_ja, active, substring(password_hash, 2, 6) AS hash_type FROM officer;"
+
+# Expected: POLICY_CONFIRMED, RUN_SAVED, APPROVED
+docker compose -f ../docker/compose.yaml $db -c "SELECT occurred_at, actor_type, action, outcome FROM audit_event ORDER BY event_id;"
+```
+
+`SampleDataIT` tests the registration in its own temporary PostgreSQL container, so it never touches the local records. The other tests only delete rows they created.
 
 ## Integrity rules and transactions
 
@@ -132,7 +193,7 @@ The database does not check whether `PASS` or `GAP` is the correct result for a 
 
 | Package | Contents |
 | --- | --- |
-| `entity` | 15 entities, one per table, covering all 93 columns |
+| `entity` | 15 entities, one per table, covering all 98 columns |
 | `repository` | 15 repositories |
 | `common` | 10 enums, stored as text with exactly the names the database allows |
 
@@ -143,6 +204,18 @@ The database does not check whether `PASS` or `GAP` is the correct result for a 
 - `Officer`, `Assignment`, `Policy`, `Rule` and `Review` are preloaded, so they have no public constructor.
 - Methods such as `Review.changeStatus` only set values. Whether a step is allowed is for the service to decide.
 - Timestamps are `Instant`. The database keeps milliseconds, so truncate a new value with `truncatedTo(ChronoUnit.MILLIS)` before comparing it with a stored one.
+
+**Names**
+
+| Name | English | Japanese | If both are missing |
+| --- | --- | --- | --- |
+| Officer | `officer_name` | `officer_name_ja` | `login_name` |
+| Employee | `employee_name` (required) | `employee_name_ja` | `employee_ref` |
+| Project | `project_name` | `project_name_ja` | `project_ref` |
+
+- `getOfficerName()`, `getEmployeeName()` and `getProjectName()` return a `LocalizedName` with `en` and `ja`. If one language is missing, both contain the other.
+- Return both languages from the API, so the browser can switch language without reloading or storing names of its own.
+- `project_ref` is an identifier such as `PRJ-001`. It links an assignment to its policy, so never use it for a translated name.
 
 **Repositories**
 

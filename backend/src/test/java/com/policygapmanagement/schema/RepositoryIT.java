@@ -16,6 +16,7 @@ import com.policygapmanagement.common.AuditOutcome;
 import com.policygapmanagement.common.ControlCode;
 import com.policygapmanagement.common.CorrectionStatus;
 import com.policygapmanagement.common.FindingOutcome;
+import com.policygapmanagement.common.LocalizedName;
 import com.policygapmanagement.common.OfficerRole;
 import com.policygapmanagement.common.ResponseDecision;
 import com.policygapmanagement.common.ReviewStatus;
@@ -71,6 +72,26 @@ class RepositoryIT extends PersistenceTestSupport {
 		assertThat(policies.findByClientRefAndProjectRefAndVersion(seed.tag(), "PRJ", "2")).isEmpty();
 		assertThat(rules.findByPolicyId(seed.policy())).extracting(Rule::getControlCode)
 			.containsExactlyInAnyOrder(ControlCode.values());
+	}
+
+	@Test
+	void readsNamesInBothLanguages() {
+		// The fixture has an employee name only.
+		assertThat(officers.findById(seed.officer()).orElseThrow().getOfficerName())
+			.isEqualTo(new LocalizedName(seed.tag(), seed.tag()));
+		assertThat(review().getAssignment().getEmployeeName())
+			.isEqualTo(new LocalizedName("Test Employee", "Test Employee"));
+		assertThat(review().getAssignment().getProjectName()).isEqualTo(new LocalizedName("PRJ", "PRJ"));
+
+		owner.update("update officer set officer_name = 'Test Officer', officer_name_ja = '試験 担当' where officer_id = ?",
+				seed.officer());
+		owner.update("""
+				update assignment set employee_name_ja = '試験 社員', project_name_ja = '試験案件'
+				where assignment_id = ?""", seed.assignment());
+		assertThat(officers.findById(seed.officer()).orElseThrow().getOfficerName())
+			.isEqualTo(new LocalizedName("Test Officer", "試験 担当"));
+		assertThat(review().getAssignment().getEmployeeName()).isEqualTo(new LocalizedName("Test Employee", "試験 社員"));
+		assertThat(review().getAssignment().getProjectName()).isEqualTo(new LocalizedName("試験案件", "試験案件"));
 	}
 
 	@Test

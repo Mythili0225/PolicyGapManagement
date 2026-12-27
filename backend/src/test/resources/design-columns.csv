@@ -3,6 +3,8 @@ officer,login_name,character varying(80),required
 officer,password_hash,character varying(255),required
 officer,role,character varying(32),required
 officer,active,boolean,required
+officer,officer_name,character varying(120),nullable
+officer,officer_name_ja,character varying(120),nullable
 assignment,assignment_id,bigint,required
 assignment,employee_ref,character varying(40),required
 assignment,employee_name,character varying(120),required
@@ -11,6 +13,9 @@ assignment,client_ref,character varying(40),required
 assignment,project_ref,character varying(40),required
 assignment,start_date,date,required
 assignment,end_date,date,nullable
+assignment,employee_name_ja,character varying(120),nullable
+assignment,project_name,character varying(120),nullable
+assignment,project_name_ja,character varying(120),nullable
 policy,policy_id,bigint,required
 policy,client_ref,character varying(40),required
 policy,project_ref,character varying(40),required

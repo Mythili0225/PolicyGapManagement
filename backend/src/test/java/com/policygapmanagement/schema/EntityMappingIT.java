@@ -65,7 +65,7 @@ class EntityMappingIT extends SchemaTestSupport {
 			.toList();
 		Set<String> mapped = columns().map(MappedColumn::describe).collect(Collectors.toCollection(TreeSet::new));
 		assertThat(entities()).hasSize(15);
-		assertThat(mapped).hasSize(93).containsExactlyInAnyOrderElementsOf(designed);
+		assertThat(mapped).hasSize(98).containsExactlyInAnyOrderElementsOf(designed);
 	}
 
 	@Test

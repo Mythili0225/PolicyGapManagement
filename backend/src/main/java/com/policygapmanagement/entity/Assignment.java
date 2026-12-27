@@ -11,6 +11,8 @@ import jakarta.persistence.Table;
 
 import org.hibernate.annotations.Immutable;
 
+import com.policygapmanagement.common.LocalizedName;
+
 /** Employee, device, client and project under review. Preloaded and read-only. */
 @Entity
 @Immutable
@@ -28,6 +30,9 @@ public class Assignment {
 	@Column(name = "employee_name", nullable = false, updatable = false, length = 120)
 	private String employeeName;
 
+	@Column(name = "employee_name_ja", updatable = false, length = 120)
+	private String employeeNameJa;
+
 	@Column(name = "device_ref", nullable = false, updatable = false, length = 40)
 	private String deviceRef;
 
@@ -36,6 +41,12 @@ public class Assignment {
 
 	@Column(name = "project_ref", nullable = false, updatable = false, length = 40)
 	private String projectRef;
+
+	@Column(name = "project_name", updatable = false, length = 120)
+	private String projectName;
+
+	@Column(name = "project_name_ja", updatable = false, length = 120)
+	private String projectNameJa;
 
 	@Column(name = "start_date", nullable = false, updatable = false)
 	private LocalDate startDate;
@@ -55,8 +66,9 @@ public class Assignment {
 		return employeeRef;
 	}
 
-	public String getEmployeeName() {
-		return employeeName;
+	/** Falls back to the employee reference. */
+	public LocalizedName getEmployeeName() {
+		return LocalizedName.of(employeeName, employeeNameJa, employeeRef);
 	}
 
 	public String getDeviceRef() {
@@ -69,6 +81,11 @@ public class Assignment {
 
 	public String getProjectRef() {
 		return projectRef;
+	}
+
+	/** Falls back to the project reference. */
+	public LocalizedName getProjectName() {
+		return LocalizedName.of(projectName, projectNameJa, projectRef);
 	}
 
 	public LocalDate getStartDate() {

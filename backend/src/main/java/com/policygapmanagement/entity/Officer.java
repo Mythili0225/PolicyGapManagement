@@ -11,6 +11,7 @@ import jakarta.persistence.Table;
 
 import org.hibernate.annotations.Immutable;
 
+import com.policygapmanagement.common.LocalizedName;
 import com.policygapmanagement.common.OfficerRole;
 
 /** Security officer. Preloaded and read-only. */
@@ -37,6 +38,12 @@ public class Officer {
 	@Column(name = "active", nullable = false, updatable = false)
 	private boolean active;
 
+	@Column(name = "officer_name", updatable = false, length = 120)
+	private String officerName;
+
+	@Column(name = "officer_name_ja", updatable = false, length = 120)
+	private String officerNameJa;
+
 	/** For Hibernate. */
 	protected Officer() {
 	}
@@ -47,6 +54,11 @@ public class Officer {
 
 	public String getLoginName() {
 		return loginName;
+	}
+
+	/** Falls back to the login name. */
+	public LocalizedName getOfficerName() {
+		return LocalizedName.of(officerName, officerNameJa, loginName);
 	}
 
 	public String getPasswordHash() {

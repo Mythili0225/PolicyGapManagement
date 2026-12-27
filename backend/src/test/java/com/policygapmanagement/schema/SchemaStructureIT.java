@@ -15,7 +15,7 @@ class SchemaStructureIT extends SchemaTestSupport {
 	private static final String BUSINESS_TABLES = """
 			c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname <> 'flyway_schema_history'""";
 
-	/** design-columns.csv was extracted from sheet 09_Columns, not from the migrations. */
+	/** design-columns.csv holds the 93 columns of sheet 09_Columns and the 5 name columns approved for V7. */
 	@Test
 	void columnsMatchTheDesign() throws IOException {
 		List<String> designed = new ClassPathResource("design-columns.csv").getContentAsString(StandardCharsets.UTF_8)
@@ -26,7 +26,7 @@ class SchemaStructureIT extends SchemaTestSupport {
 				    case when a.attnotnull then 'required' else 'nullable' end)
 				from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
 				where """ + " " + BUSINESS_TABLES, String.class);
-		assertThat(designed).hasSize(93);
+		assertThat(designed).hasSize(98);
 		assertThat(actual).containsExactlyInAnyOrderElementsOf(designed);
 		assertThat(actual.stream().map(line -> line.split(",")[0]).distinct()).hasSize(15);
 	}
