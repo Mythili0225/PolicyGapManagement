@@ -1,0 +1,24 @@
+/* Colors and typography from the approved mockup in docs/03_UI_Mockup. */
+:root {
+  --background: #f2f6f6;
+  --surface: white;
+  --text: #162f40;
+  --muted: #506878;
+  --line: #dae4e5;
+  --green: #006e64;
+  --green-dark: #00564f;
+  --focus: #47b8b1;
+
+  --neutral-bg: #edf2f6;
+  --neutral-text: #40596a;
+  --ok-bg: #def4eb;
+  --ok-text: #006451;
+  --bad-bg: #fce7e8;
+  --bad-text: #a12439;
+  --warn-bg: #fff0cf;
+  --warn-text: #894706;
+  --info-bg: #e6f0ff;
+  --info-text: #245599;
+
+  --font: 14px/1.55 'Segoe UI', 'Yu Gothic UI', 'Noto Sans JP', Arial, sans-serif;
+}

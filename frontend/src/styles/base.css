@@ -1,0 +1,123 @@
+/* Shared elements from the approved mockup. Screen-specific styles belong in each component. */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: var(--font);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.35;
+  letter-spacing: -0.5px;
+}
+
+h1 {
+  font-size: 27px;
+}
+
+h2 {
+  font-size: 18px;
+}
+
+h3 {
+  font-size: 15px;
+}
+
+p {
+  margin: 6px 0 12px;
+  color: var(--muted);
+}
+
+small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+button {
+  max-width: 100%;
+  padding: 10px 15px;
+  border: 1px solid #cedddd;
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #edf6f5;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  padding: 12px 20px;
+  border-color: var(--green);
+  background: var(--green);
+  color: white;
+}
+
+button.primary:hover:enabled {
+  background: var(--green-dark);
+}
+
+button.link {
+  padding: 7px;
+  border: none;
+  background: transparent;
+  color: var(--green);
+}
+
+.pill {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--neutral-bg);
+  color: var(--neutral-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.pill.ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.pill.bad {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+
+.pill.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.pill.info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+@media (max-width: 760px) {
+  h1 {
+    font-size: 22px;
+  }
+}
