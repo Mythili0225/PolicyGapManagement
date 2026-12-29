@@ -1,6 +1,9 @@
 package com.policygapmanagement.sampledata;
 
 import java.util.Map;
+import java.util.function.BiConsumer;
+
+import javax.sql.DataSource;
 
 import org.springframework.boot.Banner;
 import org.springframework.boot.WebApplicationType;
@@ -22,6 +25,21 @@ public final class RegisterSampleData {
 	}
 
 	public static void main(String[] args) {
+		runLocally(args, "Sample data was not registered.", (database, settings) -> {
+			Map<String, Integer> added = new SampleDataRegistration(database)
+				.register(settings.getProperty("DEMO_OFFICER_PASSWORD"));
+			if (added.isEmpty()) {
+				System.out.println("The sample data is already registered. Nothing was changed.");
+			}
+			else {
+				System.out.println("Registered sample data. Rows added:");
+				added.forEach((table, rows) -> System.out.printf("  %-12s %d%n", table, rows));
+			}
+		});
+	}
+
+	/** Runs a command on the local database with the account that owns the tables. */
+	static void runLocally(String[] args, String failure, BiConsumer<DataSource, Environment> command) {
 		// Only reads the configuration. It starts neither the application nor Flyway.
 		try (ConfigurableApplicationContext context = new SpringApplicationBuilder(Object.class)
 			.web(WebApplicationType.NONE)
@@ -31,20 +49,11 @@ public final class RegisterSampleData {
 			.run(args)) {
 			Environment settings = context.getEnvironment();
 			String url = requireLocal(settings.getRequiredProperty("spring.datasource.url"));
-			Map<String, Integer> added = new SampleDataRegistration(
-					new DriverManagerDataSource(url, settings.getRequiredProperty("spring.flyway.user"),
-							settings.getRequiredProperty("spring.flyway.password")))
-				.register(settings.getProperty("DEMO_OFFICER_PASSWORD"));
-			if (added.isEmpty()) {
-				System.out.println("The sample data is already registered. Nothing was changed.");
-			}
-			else {
-				System.out.println("Registered sample data. Rows added:");
-				added.forEach((table, rows) -> System.out.printf("  %-12s %d%n", table, rows));
-			}
+			command.accept(new DriverManagerDataSource(url, settings.getRequiredProperty("spring.flyway.user"),
+					settings.getRequiredProperty("spring.flyway.password")), settings);
 		}
 		catch (IllegalStateException ex) {
-			System.err.println("Sample data was not registered. " + ex.getMessage());
+			System.err.println(failure + " " + ex.getMessage());
 			if (ex.getCause() != null) {
 				System.err.println(ex.getCause().getMessage());
 			}

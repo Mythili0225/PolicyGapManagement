@@ -100,16 +100,20 @@ final class SampleDataRegistration {
 		if (!existing.isEmpty()) {
 			return existing.getFirst();
 		}
+		return insert(added, "officer", """
+				insert into officer (login_name, officer_name, officer_name_ja, password_hash, role, active)
+				values (?, 'Misaki Sato', '佐藤 美咲', ?, ?, true) returning officer_id""", LOGIN_NAME,
+				hash(password), OfficerRole.SECURITY_OFFICER.name());
+	}
+
+	/** Returns the BCrypt hash of a password that is long enough. */
+	static String hash(String password) {
 		// BCrypt reads at most 72 bytes.
 		if (password == null || password.length() < 12 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
 			throw new IllegalStateException(
 					LOGIN_NAME + " needs a password of at least 12 characters and at most 72 bytes.");
 		}
-		return insert(added, "officer", """
-				insert into officer (login_name, officer_name, officer_name_ja, password_hash, role, active)
-				values (?, 'Misaki Sato', '佐藤 美咲', ?, ?, true) returning officer_id""", LOGIN_NAME,
-				PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(password),
-				OfficerRole.SECURITY_OFFICER.name());
+		return PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(password);
 	}
 
 	private boolean isRegistered(Client client) {

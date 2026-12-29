@@ -28,6 +28,20 @@ spring:
 
 server:
   port: 8081
+  servlet:
+    session:
+      # Ends after this time without a request.
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        same-site: strict
+        secure: true
+
+logging:
+  pattern:
+    # The same ID is returned with an API error.
+    correlation: "[%X{traceId:-}] "
 
 management:
   endpoints:
@@ -40,3 +54,15 @@ management:
     health:
       show-components: never
       show-details: never
+---
+# Local development uses plain HTTP, and not every client sends a Secure cookie over it.
+spring:
+  config:
+    activate:
+      on-profile: local
+
+server:
+  servlet:
+    session:
+      cookie:
+        secure: false

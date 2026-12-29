@@ -226,6 +226,46 @@ class SampleDataIT {
 	}
 
 	@Test
+	void resetChangesOnlyTheDemoPassword() {
+		registration.register(DEMO_PASSWORD);
+		owner.update("""
+				insert into officer (login_name, password_hash, role, active)
+				values ('other', 'unusable', 'SECURITY_OFFICER', false)""");
+		Map<String, Object> before = contents();
+		String oldHash = demoHash();
+		String newPassword = UUID.randomUUID().toString();
+
+		ResetDemoPassword.reset(database.owner(), newPassword);
+
+		String newHash = demoHash();
+		assertThat(newHash).startsWith("{bcrypt}").doesNotContain(newPassword);
+		assertThat(PasswordEncoderFactories.createDelegatingPasswordEncoder().matches(newPassword, newHash)).isTrue();
+		assertThat(PasswordEncoderFactories.createDelegatingPasswordEncoder().matches(DEMO_PASSWORD, newHash))
+			.isFalse();
+		// With the old hash put back, every row of every table is as before.
+		owner.update("update officer set password_hash = ? where login_name = 'officer_demo'", oldHash);
+		assertThat(contents()).isEqualTo(before);
+	}
+
+	@Test
+	void resetRefusesAnUnusableOrUnchangedPassword() {
+		registration.register(DEMO_PASSWORD);
+		Map<String, Object> before = contents();
+		for (String password : new String[] { null, "", "elevenchars", "あ".repeat(25), DEMO_PASSWORD }) {
+			assertThatIllegalStateException().isThrownBy(() -> ResetDemoPassword.reset(database.owner(), password))
+				.withMessageNotContaining(DEMO_PASSWORD);
+		}
+		assertThat(contents()).isEqualTo(before);
+	}
+
+	@Test
+	void resetNeedsARegisteredOfficer() {
+		assertThatIllegalStateException().isThrownBy(() -> ResetDemoPassword.reset(database.owner(), DEMO_PASSWORD))
+			.withMessageContaining("not registered");
+		assertThat(owner.queryForObject("select count(*) from officer", Integer.class)).isZero();
+	}
+
+	@Test
 	void startingTheApplicationAddsNoData() {
 		Map<String, Object> before = contents();
 		try (ConfigurableApplicationContext application = new SpringApplicationBuilder(
@@ -238,6 +278,11 @@ class SampleDataIT {
 		}
 		assertThat(contents()).isEqualTo(before);
 		assertThat(owner.queryForObject("select count(*) from officer", Integer.class)).isZero();
+	}
+
+	private static String demoHash() {
+		return owner.queryForObject("select password_hash from officer where login_name = 'officer_demo'",
+				String.class);
 	}
 
 	/** Every row of every business table. */

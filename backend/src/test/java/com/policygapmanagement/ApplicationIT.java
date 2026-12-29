@@ -48,14 +48,23 @@ class ApplicationIT {
 
 	@Test
 	void otherEndpointsAreProtected() throws Exception {
-		for (String path : new String[] { "/", "/api/v1/session", "/actuator", "/actuator/env", "/actuator/health/db" }) {
+		for (String path : new String[] { "/", "/api/v1/reviews", "/logout", "/actuator", "/actuator/env", "/actuator/health/db" }) {
 			assertThat(get(path).statusCode()).as(path).isEqualTo(401);
 		}
 	}
 
 	@Test
-	void noDefaultUserIsCreated() {
-		assertThat(context.getBeanNamesForType(UserDetailsService.class)).isEmpty();
+	void onlyTheOfficerTableProvidesUsers() {
+		assertThat(context.getBeanNamesForType(UserDetailsService.class)).containsExactly("officerDetailsService");
+	}
+
+	/** Reads the sign-in state only. It never tries to sign in to the local database. */
+	@Test
+	void localSessionCookieWorksOverHttp() throws Exception {
+		HttpResponse<String> response = get("/api/v1/session");
+		assertThat(response.statusCode()).isEqualTo(200);
+		assertThat(response.headers().firstValue("Set-Cookie").orElseThrow()).contains("HttpOnly", "SameSite=Strict")
+			.doesNotContain("Secure");
 	}
 
 	@Test

@@ -11,15 +11,18 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.policygapmanagement.exception.ApiErrors;
+
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Access rules only. Needs no database. */
 @WebMvcTest(controllers = SecurityConfigTest.ProbeController.class,
 		excludeAutoConfiguration = UserDetailsServiceAutoConfiguration.class)
-@Import({ SecurityConfig.class, SecurityConfigTest.ProbeController.class })
+@Import({ SecurityConfig.class, ApiErrors.class, SecurityConfigTest.ProbeController.class })
 class SecurityConfigTest {
 
 	@Autowired
@@ -36,6 +39,13 @@ class SecurityConfigTest {
 	@WithMockUser
 	void allowsAuthenticatedRequests() throws Exception {
 		mvc.perform(get("/probe")).andExpect(status().isOk());
+	}
+
+	@Test
+	@WithMockUser(roles = "OTHER")
+	void apiRequiresTheOfficerRole() throws Exception {
+		mvc.perform(get("/api/v1/probe")).andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("DENIED"));
 	}
 
 	@Test

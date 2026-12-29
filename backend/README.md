@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. The database schema, JPA entities and repositories are in place. There is no business logic or sign-in yet.
+Spring Boot 4.2.1 on Java 21. The database schema, JPA entities, repositories and officer sign-in are in place. The review APIs are not built yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -35,8 +35,8 @@ The API listens on http://127.0.0.1:8081. Press Ctrl+C to stop it.
 # Expected: "status":"UP" (the check includes the database connection)
 curl.exe -s http://127.0.0.1:8081/actuator/health
 
-# Expected: 401, because every other endpoint is protected
-curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8081/api/v1/session
+# Expected: 401, because the review APIs need a signed-in officer
+curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8081/api/v1/reviews
 
 # Compile and run the tests that need no database
 .\mvnw.cmd test
@@ -123,7 +123,15 @@ The script asks twice for a new password for `officer_demo`: at least 12 charact
 
 Running it again is safe. Press Enter at the prompt, because the password is no longer needed. Existing records, review progress and the password are kept, and only missing records are added. If anything fails, nothing is saved. The script connects as `policygap_migrator`, because `policygap_app` may not add officers, assignments, policies or reviews.
 
-There is no command to change the password or reset the sample data yet.
+**Change the password**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/Reset-DemoPassword.ps1
+```
+
+The script asks twice for a new password, with the same length rules. The input is hidden. It replaces only the password hash of `officer_demo`, only in a database on this computer, and refuses the current password. Restart the backend afterwards: a session that is already open stays signed in until then.
+
+There is no command to reset the sample data yet.
 
 **Contents**
 
@@ -166,6 +174,107 @@ docker compose -f ../docker/compose.yaml $db -c "SELECT occurred_at, actor_type,
 ```
 
 `SampleDataIT` tests the registration in its own temporary PostgreSQL container, so it never touches the local records. The other tests only delete rows they created.
+
+## Authentication
+
+Officers sign in with an account from the `officer` table. The session is kept on the server, and the browser only holds its cookie.
+
+| Class | Task |
+| --- | --- |
+| `SessionController` | Endpoints A01 to A03 |
+| `SessionService` | Checks credentials, then starts, reads or ends the session |
+| `AuthenticationConfig` | Loads active officers and compares BCrypt hashes |
+| `SecurityConfig` | Access rules, CSRF protection and session protection |
+| `AuthenticationLog` | Security log |
+| `ApiErrors`, `ApiExceptionHandler` | JSON errors |
+
+**Endpoints**
+
+| ID | Request | Success | Access |
+| --- | --- | --- | --- |
+| A01 | `GET /api/v1/session` | 200, sign-in state and CSRF token | Public |
+| A02 | `POST /api/v1/session` | 200, officer and new CSRF token | Public, needs a CSRF token |
+| A03 | `DELETE /api/v1/session` | 204 | Signed in, needs a CSRF token |
+
+`GET /actuator/health` is public too. Everything else under `/api/` needs the `SECURITY_OFFICER` role.
+
+```text
+GET /api/v1/session
+200 {"signedIn":false,"csrfToken":"<token 1>"}
+
+POST /api/v1/session        X-CSRF-TOKEN: <token 1>
+{"loginName":"officer_demo","password":"<password>"}
+200 {"officer":{"officerId":1,"role":"SECURITY_OFFICER","name":{"en":"Misaki Sato","ja":"佐藤 美咲"}},"csrfToken":"<token 2>"}
+
+GET /api/v1/session
+200 {"signedIn":true,"csrfToken":"<token 2>","officer":{...}}
+
+DELETE /api/v1/session      X-CSRF-TOKEN: <token 2>
+204
+```
+
+**Errors**
+
+```json
+{"code":"AUTH","messageKey":"M01","traceId":"f6d09390-dc06-4fee-98d1-d54fba6309c1"}
+```
+
+| Status and code | Key | When |
+| --- | --- | --- |
+| 401 `AUTH` | M01 | Sign-in failed, not signed in, or the session expired |
+| 403 `DENIED` | M02 | CSRF token missing or wrong, or the role is not allowed |
+| 404 `MISSING` | M03 | No such endpoint |
+| 422 `REQUEST` | M06 | The body is not valid JSON |
+| 500 `SAVE` | M11 | Unexpected failure |
+
+A failed sign-in never says why. A wrong password, an unknown or inactive account and empty fields all give the same 401. The `traceId` also appears on the log lines of that request.
+
+**CSRF in the Vue frontend**
+
+1. Call A01 when the page loads and keep `csrfToken` in memory, not in browser storage.
+2. Send it as `X-CSRF-TOKEN` with every `POST`, `PUT` and `DELETE`.
+3. After signing in, replace it with the token from the A02 response. The old one no longer works.
+4. After signing out, or after any 401, call A01 again for a new token.
+5. If signing in gives 403, the page was open too long. Call A01 and try again.
+
+The token text differs in every response. That is intended, and earlier copies stay valid for the same session until sign-in or sign-out. Use relative URLs through the Vite proxy, so cookies work and no CORS rules are needed.
+
+**Session**
+
+- It ends after 30 minutes without a request, at sign-out, or when the backend restarts.
+- Signing in changes the session ID, so an ID known beforehand is useless.
+- The cookie is `HttpOnly`, `SameSite=Strict` and `Secure`. Only the `local` profile turns `Secure` off, because local development uses HTTP.
+- If an account is deactivated, the next A01 call ends its session. The review services must also check that the officer is active.
+
+**Security log**
+
+`AuthenticationLog` writes to the application log, not to `audit_event`:
+
+```text
+event=SIGN_IN outcome=SUCCESS officer=1 address=127.0.0.1
+event=SIGN_IN outcome=FAILURE officer=unknown address=127.0.0.1
+event=SIGN_OUT outcome=SUCCESS officer=1 address=127.0.0.1
+```
+
+It names officers by ID and never logs the name as typed, in case someone types a password there.
+
+**Check it yourself**
+
+With the backend running and the sample data registered:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/Test-Login.ps1
+```
+
+The script asks for your `officer_demo` password, signs in, reads the session, signs out and confirms that access is refused afterwards. Every line should start with `OK`. It shows no password, token or cookie.
+
+**Tests**
+
+```powershell
+.\mvnw.cmd verify "-Dtest=SecurityConfigTest" "-Dit.test=AuthenticationIT"
+```
+
+`AuthenticationIT` uses its own accounts in a temporary database, never `officer_demo` or the local records.
 
 ## Integrity rules and transactions
 
@@ -263,7 +372,7 @@ In each command:
 | `RUN_SAVED`: a completed assessment, with or without gaps | `SUCCESS` |
 | Every other action | `SUCCESS` |
 
-`AuditEvent` rejects other combinations. Sign-in and sign-out are not review events. They go to the application security log, which will be added with authentication.
+`AuditEvent` rejects other combinations. Sign-in and sign-out are not review events. They go to the application security log, described under [Authentication](#authentication).
 
 To run only the persistence tests:
 
