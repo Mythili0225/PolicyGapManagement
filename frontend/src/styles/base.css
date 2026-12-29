@@ -85,8 +85,8 @@ button.link {
   color: var(--green);
 }
 
-input {
-  width: 100%;
+input,
+select {
   padding: 10px 15px;
   border: 1px solid #a8bbbf;
   border-radius: 8px;
@@ -95,7 +95,16 @@ input {
   font: inherit;
 }
 
-input:focus-visible {
+input {
+  width: 100%;
+}
+
+select {
+  max-width: 100%;
+}
+
+input:focus-visible,
+select:focus-visible {
   outline: 3px solid var(--focus);
 }
 
@@ -107,6 +116,16 @@ label {
   display: block;
   margin: 8px 0 6px;
   font-weight: 600;
+}
+
+/* Read by screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .spinner {

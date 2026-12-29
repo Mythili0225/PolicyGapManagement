@@ -10,7 +10,7 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/login', name: 'login', component: SignInView },
-    { path: '/home', name: 'home', component: DashboardView },
+    { path: '/home', name: 'home', component: DashboardView, meta: { menu: true } },
     // Connection check for developers. Not part of the production build.
     ...(import.meta.env.DEV
       ? [

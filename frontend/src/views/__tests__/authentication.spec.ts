@@ -59,6 +59,7 @@ const networkError = async () => {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   backend = new FakeBackend()
 })
 
@@ -139,6 +140,7 @@ describe('signing in', () => {
       {
         method: 'post',
         url: '/api/v1/session',
+        params: undefined,
         token: 'token-1',
         body: { loginName: 'test_officer', password: PASSWORD },
       },
@@ -278,13 +280,10 @@ describe('session', () => {
     backend.signedIn = true
     await open('/home')
     expect(page.get('header').text()).toContain('試験 担当')
-    expect(page.get('main').text()).toContain('試験 担当')
-    expect(page.get('main').text()).toContain('情報セキュリティ担当者')
-    expect(page.get('main').text()).toContain('ダッシュボードは現在開発中です。')
+    expect(page.get('header').text()).toContain('情報セキュリティ担当者')
     await button('English')
     expect(page.get('header').text()).toContain('Test Officer')
-    expect(page.get('main').text()).toContain('Test Officer')
-    expect(page.get('main').text()).toContain('Security Officer')
+    expect(page.get('header').text()).toContain('Security Officer')
     expect(page.text()).not.toContain('試験')
   })
 

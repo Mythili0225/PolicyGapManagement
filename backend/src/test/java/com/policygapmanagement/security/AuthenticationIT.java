@@ -1,12 +1,6 @@
 package com.policygapmanagement.security;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
-import java.net.http.HttpResponse.BodyHandlers;
-import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -33,10 +27,13 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
+import com.policygapmanagement.Browser;
 import com.policygapmanagement.TemporaryDatabase;
 
+import static com.policygapmanagement.Browser.SESSION;
+import static com.policygapmanagement.Browser.assertError;
+import static com.policygapmanagement.Browser.json;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -48,11 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ExtendWith(OutputCaptureExtension.class)
 class AuthenticationIT {
 
-	private static final String SESSION = "/api/v1/session";
-
 	private static final String PASSWORD = UUID.randomUUID().toString();
-
-	private static final HttpClient HTTP = HttpClient.newHttpClient();
 
 	private static TemporaryDatabase database;
 
@@ -107,7 +100,7 @@ class AuthenticationIT {
 
 	@Test
 	void signsInAndStaysSignedIn() throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		JsonNode before = browser.open();
 		assertThat(before.propertyNames()).containsExactly("signedIn", "csrfToken");
 		assertThat(before.get("signedIn").asBoolean()).isFalse();
@@ -153,7 +146,7 @@ class AuthenticationIT {
 	@ParameterizedTest
 	@MethodSource("rejectedCredentials")
 	void rejectsEveryOtherCredentialAlike(String loginName, String password) throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		browser.open();
 		assertError(browser.login(loginName, password), 401, "AUTH", "M01");
 		assertThat(browser.open().get("signedIn").asBoolean()).isFalse();
@@ -163,14 +156,14 @@ class AuthenticationIT {
 	@ParameterizedTest
 	@ValueSource(strings = { "", "{", "[]", "null", "{\"loginName\": {}}" })
 	void rejectsAnUnreadableRequest(String body) throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		browser.open();
 		assertError(browser.send("POST", SESSION, body), 422, "REQUEST", "M06");
 	}
 
 	@Test
 	void rejectsAFormInsteadOfJson() throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		browser.open();
 		browser.contentType = "application/x-www-form-urlencoded";
 		assertError(browser.send("POST", SESSION, "loginName=test_officer&password=" + PASSWORD), 422, "REQUEST", "M06");
@@ -180,10 +173,10 @@ class AuthenticationIT {
 
 	@Test
 	void signInNeedsAValidCsrfToken() throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		browser.open();
 		String valid = browser.csrfToken;
-		for (String token : new String[] { null, "invalid", new Browser().open().get("csrfToken").asString() }) {
+		for (String token : new String[] { null, "invalid", browser().open().get("csrfToken").asString() }) {
 			browser.csrfToken = token;
 			assertError(browser.login("test_officer", PASSWORD), 403, "DENIED", "M02");
 		}
@@ -193,7 +186,7 @@ class AuthenticationIT {
 
 	@Test
 	void signOutNeedsTheTokenIssuedAtSignIn() throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		browser.open();
 		String beforeSignIn = browser.csrfToken;
 		browser.csrfToken = json(browser.login("test_officer", PASSWORD)).get("csrfToken").asString();
@@ -211,9 +204,9 @@ class AuthenticationIT {
 
 	@Test
 	void signInReplacesTheSessionId() throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		browser.open();
-		Browser attacker = new Browser();
+		Browser attacker = browser();
 		attacker.sessionId = browser.sessionId;
 		assertThat(browser.login("test_officer", PASSWORD).statusCode()).isEqualTo(200);
 		assertThat(browser.sessionId).isNotEqualTo(attacker.sessionId);
@@ -222,7 +215,7 @@ class AuthenticationIT {
 
 	@Test
 	void cookieIsProtected() throws Exception {
-		String cookie = new Browser().send("GET", SESSION, null).headers().firstValue("Set-Cookie").orElseThrow();
+		String cookie = browser().send("GET", SESSION, null).headers().firstValue("Set-Cookie").orElseThrow();
 		assertThat(cookie).contains("HttpOnly", "Secure", "SameSite=Strict").doesNotContain("Max-Age", "Expires");
 		assertThat(tomcat().getSessionTimeout()).isEqualTo(30);
 	}
@@ -230,7 +223,7 @@ class AuthenticationIT {
 	@Test
 	void signOutEndsTheSession() throws Exception {
 		Browser browser = signedIn();
-		Browser copy = new Browser();
+		Browser copy = browser();
 		copy.sessionId = browser.sessionId;
 		HttpResponse<String> response = browser.send("DELETE", SESSION, null);
 		assertThat(response.statusCode()).isEqualTo(204);
@@ -268,7 +261,7 @@ class AuthenticationIT {
 
 	@Test
 	void protectedApisAnswerWithJsonOnly() throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		for (String path : new String[] { "/api/v1/reviews", "/api/v1/evidence/1", "/login", "/logout" }) {
 			HttpResponse<String> response = browser.send("GET", path, null);
 			assertError(response, 401, "AUTH", "M01");
@@ -283,7 +276,7 @@ class AuthenticationIT {
 
 	@Test
 	void securityLogHasEventsButNoSecrets(CapturedOutput output) throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		browser.open();
 		String firstSession = browser.sessionId;
 		browser.login("test_officer", "wrong-" + PASSWORD);
@@ -303,14 +296,14 @@ class AuthenticationIT {
 
 	@Test
 	void errorCanBeFoundInTheLog(CapturedOutput output) throws Exception {
-		String traceId = json(new Browser().send("GET", "/api/v1/reviews", null)).get("traceId").asString();
+		String traceId = json(browser().send("GET", "/api/v1/reviews", null)).get("traceId").asString();
 		assertThat(output.getOut().lines().filter(line -> line.contains(traceId))).singleElement()
 			.asString()
 			.contains("code=AUTH route=GET /api/v1/reviews");
 	}
 
 	private Browser signedIn() throws Exception {
-		Browser browser = new Browser();
+		Browser browser = browser();
 		browser.open();
 		HttpResponse<String> response = browser.login("test_officer", PASSWORD);
 		assertThat(response.statusCode()).isEqualTo(200);
@@ -326,66 +319,8 @@ class AuthenticationIT {
 		return (Context) ((TomcatWebServer) server.getWebServer()).getTomcat().getHost().findChildren()[0];
 	}
 
-	private static JsonNode json(HttpResponse<String> response) {
-		return JsonMapper.shared().readTree(response.body());
-	}
-
-	private static void assertError(HttpResponse<String> response, int status, String code, String messageKey) {
-		assertThat(response.statusCode()).as(response.body()).isEqualTo(status);
-		assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
-		JsonNode error = json(response);
-		assertThat(error.propertyNames()).containsExactlyInAnyOrder("code", "messageKey", "traceId");
-		assertThat(error.get("code").asString()).isEqualTo(code);
-		assertThat(error.get("messageKey").asString()).isEqualTo(messageKey);
-		assertThat(error.get("traceId").asString()).isNotBlank();
-	}
-
-	/** Keeps the cookie itself, because Java would not send a Secure cookie over HTTP. */
-	private final class Browser {
-
-		private String sessionId;
-
-		private String csrfToken;
-
-		private String contentType = "application/json";
-
-		/** Reads the sign-in state and keeps its CSRF token, like the page does when it loads. */
-		JsonNode open() throws Exception {
-			HttpResponse<String> response = send("GET", SESSION, null);
-			assertThat(response.statusCode()).isEqualTo(200);
-			JsonNode state = json(response);
-			csrfToken = state.get("csrfToken").asString();
-			return state;
-		}
-
-		HttpResponse<String> login(String loginName, String password) throws Exception {
-			Map<String, String> body = new java.util.HashMap<>();
-			body.put("loginName", loginName);
-			body.put("password", password);
-			return send("POST", SESSION, JsonMapper.shared().writeValueAsString(body));
-		}
-
-		HttpResponse<String> send(String method, String path, String body) throws Exception {
-			HttpRequest.Builder request = HttpRequest
-				.newBuilder(URI.create("http://127.0.0.1:" + server.getWebServer().getPort() + path))
-				.header("Accept", "text/html, application/json;q=0.5")
-				.method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body));
-			if (body != null) {
-				request.header("Content-Type", contentType);
-			}
-			if (sessionId != null) {
-				request.header("Cookie", "JSESSIONID=" + sessionId);
-			}
-			if (csrfToken != null) {
-				request.header("X-CSRF-TOKEN", csrfToken);
-			}
-			HttpResponse<String> response = HTTP.send(request.build(), BodyHandlers.ofString());
-			response.headers()
-				.firstValue("Set-Cookie")
-				.ifPresent(cookie -> sessionId = cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';')));
-			return response;
-		}
-
+	private Browser browser() {
+		return new Browser(server.getWebServer().getPort());
 	}
 
 }

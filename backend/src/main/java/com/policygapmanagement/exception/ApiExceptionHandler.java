@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -41,8 +42,9 @@ public class ApiExceptionHandler {
 		return errors.response(ErrorCode.DENIED, request);
 	}
 
-	@ExceptionHandler
-	ResponseEntity<ErrorResponse> unreadable(HttpMessageNotReadableException ex, HttpServletRequest request) {
+	/** A body that is not valid JSON, or a parameter of the wrong type, such as an unknown status. */
+	@ExceptionHandler({ HttpMessageNotReadableException.class, TypeMismatchException.class })
+	ResponseEntity<ErrorResponse> unreadable(HttpServletRequest request) {
 		return errors.response(ErrorCode.REQUEST, request);
 	}
 

@@ -31,6 +31,7 @@ import com.policygapmanagement.entity.Response;
 import com.policygapmanagement.entity.Review;
 import com.policygapmanagement.entity.Rule;
 import com.policygapmanagement.entity.Setting;
+import com.policygapmanagement.repository.AssignedReview;
 import com.policygapmanagement.repository.AssignmentRepository;
 import com.policygapmanagement.repository.OfficerRepository;
 import com.policygapmanagement.repository.PolicyRepository;
@@ -107,7 +108,7 @@ class RepositoryIT extends PersistenceTestSupport {
 	}
 
 	private List<Long> ids(String clientRef, ReviewStatus status) {
-		return reviews.findAssigned(seed.officer(), clientRef, status).stream().map(Review::getId).toList();
+		return reviews.findAssigned(seed.officer(), clientRef, status).stream().map(AssignedReview::reviewId).toList();
 	}
 
 	@Test

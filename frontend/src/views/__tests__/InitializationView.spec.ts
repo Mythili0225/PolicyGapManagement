@@ -19,6 +19,7 @@ async function mountApp() {
 
 describe('initialization screen', () => {
   beforeEach(() => {
+    localStorage.clear()
     vi.mocked(fetchHealth).mockReset().mockResolvedValue('UP')
   })
 

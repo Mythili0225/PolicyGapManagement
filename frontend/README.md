@@ -1,6 +1,6 @@
 # PolicyGapManagement frontend
 
-Vue 3, TypeScript and Vite. Officers can sign in and out (S01). The dashboard (S02) is a placeholder, and the other business screens are not built yet.
+Vue 3, TypeScript and Vite. Officers can sign in and out (S01) and see their reviews on the dashboard (S02). The other business screens are not built yet.
 
 Run every command in Windows PowerShell from the `frontend` folder. You need Node.js 26 (or 24.15 and later).
 
@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. It covers sign-in, sign-out and sessions against `fakeBackend.ts`, which follows the session and CSRF rules of the real backend.
+`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts` covers the dashboard in the same way. Both use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
 
 `npm run build` also runs the type check and writes to `dist`. `npm run lint:fix` and `npm run format` correct files in place. `npm run test:watch` reruns tests as you edit.
 
@@ -51,11 +51,11 @@ http://localhost:5173/setup shows whether the backend can be reached. It exists 
 
 ## Sign-in
 
-| Path          | Screen                      | Access             |
-| ------------- | --------------------------- | ------------------ |
-| `/login`      | S01 Sign in                 | Public             |
-| `/home`       | S02 Dashboard (placeholder) | Signed-in officers |
-| Anything else | Leads to `/home`            |                    |
+| Path          | Screen           | Access             |
+| ------------- | ---------------- | ------------------ |
+| `/login`      | S01 Sign in      | Public             |
+| `/home`       | S02 Dashboard    | Signed-in officers |
+| Anything else | Leads to `/home` |                    |
 
 | File                   | Task                                                       |
 | ---------------------- | ---------------------------------------------------------- |
@@ -88,9 +88,43 @@ http://localhost:5173/setup shows whether the backend can be reached. It exists 
 - The session cookie is `HttpOnly`, so no code here reads it.
 - A new route is protected automatically. The guard only improves navigation: the backend checks every request itself.
 
+## Dashboard
+
+Shows the reviews and counts from `GET /api/v1/reviews` (A04, see [backend/README.md](../backend/README.md#review-list-a04)). The browser only displays them. It never calculates a count.
+
+| File                            | Task                                                           |
+| ------------------------------- | -------------------------------------------------------------- |
+| `views/DashboardView.vue`       | Puts the screen together, with loading, empty and error states |
+| `components/NavigationMenu.vue` | Left menu                                                      |
+| `components/ReviewFilters.vue`  | Client and status filter, Clear, Refresh                       |
+| `components/SummaryCards.vue`   | The four counts                                                |
+| `components/SelectedReview.vue` | Selected review and its next action                            |
+| `components/WorkflowSteps.vue`  | Progress from requirements to report                           |
+| `components/ReviewTable.vue`    | Reviews by client                                              |
+| `components/StatusBadge.vue`    | Status as colored text                                         |
+| `stores/reviews.ts`             | List, filters and selected review                              |
+| `utils/workflow.ts`             | Step, next screen and color of each status                     |
+
+- The list is read when the screen opens, when a filter changes and on Refresh. If answers overlap, only the last request counts.
+- Until the officer opens a review, the first one that is not approved is selected.
+- If reading fails, the old data is removed, because it may no longer match the filters.
+- Filters and selection last until sign-out or a page reload. Signing out or an expired session clears every review from memory.
+
+**Adding a screen**
+
+Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S03, add a route named `projects` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry and the next action then work without further changes. Change `open` in `DashboardView.vue` if the Open button should lead there too.
+
+**Known limits**
+
+- Open shows the review on the dashboard, because S03 does not exist yet.
+- The client filter offers the clients seen so far. A new client appears after a refresh without filters.
+- An idle dashboard notices an expired session only at the next action.
+
 ## Languages
 
-Text lives in `src/locales/ja.ts` and `src/locales/en.ts`. Japanese is the default. TypeScript reports an error if the English file is missing a key. Officer names come from the backend in both languages. Switching keeps everything typed so far. Reloading the page returns to Japanese.
+Text lives in `src/locales/ja.ts` and `src/locales/en.ts`. Japanese is the default. TypeScript reports an error if the English file is missing a key. Names come from the backend in both languages. Switching keeps everything typed so far, the filters and the selected review.
+
+The chosen language is saved in `localStorage` as `policygapmanagement.language`. Nothing else is stored there.
 
 ## Folders in `src`
 

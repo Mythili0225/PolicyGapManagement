@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. The database schema, JPA entities, repositories and officer sign-in are in place. The review APIs are not built yet.
+Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03) and list their reviews (A04). The other review APIs are not built yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -185,6 +185,7 @@ Officers sign in with an account from the `officer` table. The session is kept o
 | `SessionService` | Checks credentials, then starts, reads or ends the session |
 | `AuthenticationConfig` | Loads active officers and compares BCrypt hashes |
 | `SecurityConfig` | Access rules, CSRF protection and session protection |
+| `ActiveOfficerInterceptor`, `WebConfig` | Check on every API call that the officer is still active |
 | `AuthenticationLog` | Security log |
 | `ApiErrors`, `ApiExceptionHandler` | JSON errors |
 
@@ -224,7 +225,7 @@ DELETE /api/v1/session      X-CSRF-TOKEN: <token 2>
 | 401 `AUTH` | M01 | Sign-in failed, not signed in, or the session expired |
 | 403 `DENIED` | M02 | CSRF token missing or wrong, or the role is not allowed |
 | 404 `MISSING` | M03 | No such endpoint |
-| 422 `REQUEST` | M06 | The body is not valid JSON |
+| 422 `REQUEST` | M06 | The body is not valid JSON, or a parameter is invalid |
 | 500 `SAVE` | M11 | Unexpected failure |
 
 A failed sign-in never says why. A wrong password, an unknown or inactive account and empty fields all give the same 401. The `traceId` also appears on the log lines of that request.
@@ -244,7 +245,7 @@ The token text differs in every response. That is intended, and earlier copies s
 - It ends after 30 minutes without a request, at sign-out, or when the backend restarts.
 - Signing in changes the session ID, so an ID known beforehand is useless.
 - The cookie is `HttpOnly`, `SameSite=Strict` and `Secure`. Only the `local` profile turns `Secure` off, because local development uses HTTP.
-- If an account is deactivated, the next A01 call ends its session. The review services must also check that the officer is active.
+- If an account is deactivated, its next API call ends the session with 401. `ActiveOfficerInterceptor` checks this before every call under `/api/`, so services need no check of their own.
 
 **Security log**
 
@@ -275,6 +276,97 @@ The script asks for your `officer_demo` password, signs in, reads the session, s
 ```
 
 `AuthenticationIT` uses its own accounts in a temporary database, never `officer_demo` or the local records.
+
+## Review list (A04)
+
+`GET /api/v1/reviews` returns the signed-in officer's reviews and the dashboard counts. It is read-only: it never changes a status, a revision or an assessment.
+
+| Parameter | Meaning | Answered with 422 `REQUEST` |
+| --- | --- | --- |
+| `clientRef` (optional) | Exact client reference, such as `Client A` | More than 40 characters, or control characters |
+| `status` (optional) | One of the eight review statuses | Any other value |
+
+Both can be combined. A missing or empty parameter matches everything. If nothing matches, the answer is 200 with zero counts and an empty list.
+
+```text
+GET /api/v1/reviews
+```
+
+With the registered sample data:
+
+```json
+{
+  "counts": { "totalDevices": 2, "pendingReviews": 1, "approvedDevices": 1, "openGaps": 0 },
+  "items": [
+    {
+      "reviewId": 1,
+      "clientRef": "Client A",
+      "projectRef": "PRJ-001",
+      "projectName": { "en": "ERP Development", "ja": "ERPシステム開発" },
+      "employeeRef": "EMP-002",
+      "employeeName": { "en": "Aoi Yamada", "ja": "山田 葵" },
+      "deviceRef": "PC-002",
+      "status": "APPROVED",
+      "passedCount": 5,
+      "requiredCount": 5,
+      "openGapCount": 0,
+      "revision": 3
+    },
+    {
+      "reviewId": 2,
+      "clientRef": "Client B",
+      "projectRef": "PRJ-002",
+      "projectName": { "en": "Banking System", "ja": "銀行システム開発" },
+      "employeeRef": "EMP-001",
+      "employeeName": { "en": "Arjun", "ja": "アルジュン" },
+      "deviceRef": "PC-001",
+      "status": "REVIEW_REQUIREMENTS",
+      "passedCount": null,
+      "requiredCount": 5,
+      "openGapCount": 0,
+      "revision": 0
+    }
+  ]
+}
+```
+
+The items are sorted by client, then review ID. `passedCount` is `null` until the first completed assessment. Zero means that every check failed. Errors follow the table under [Authentication](#authentication).
+
+**Counts**
+
+They are calculated from the rows in `items`, so they always match the list and its filters.
+
+| Count | Rule |
+| --- | --- |
+| `totalDevices` | Different devices. A device with two reviews counts once |
+| `pendingReviews` | Reviews with any status except `APPROVED` |
+| `approvedDevices` | Different devices with an `APPROVED` review |
+| `openGaps` | Sum of `openGapCount` |
+
+`openGapCount` is the number of `GAP` findings in the latest completed run. Gaps of earlier runs are history and do not count. A gap stays open until a new run passes, even if IT has already responded. `pendingReviews` and `approvedDevices` add up to `totalDevices` only if each device has one review.
+
+**How it works**
+
+| Class | Task |
+| --- | --- |
+| `ReviewController` | Validates the filters and takes the officer from the session, never from the request |
+| `ReviewService.list` | Read-only transaction, counts, response |
+| `ReviewRepository.findAssigned` | The query. Returns one `AssignedReview` per review |
+
+One SQL statement reads everything, whatever the number of reviews, so the list and the counts show the same moment. It selects the officer's reviews through `ix_review_officer_status`, joins the assignment and the run with the highest `run_no`, and counts the gaps of that run in a subquery. A left join keeps reviews without a run. Every request also reads the officer's account once.
+
+**Tests**
+
+```powershell
+.\mvnw.cmd verify "-Dtest=SecurityConfigTest" "-Dit.test=ReviewListIT"
+```
+
+`ReviewListIT` uses its own temporary database, never the local records.
+
+**Limits**
+
+- There is no paging. The officer's whole list is returned.
+- Clients are matched by their exact reference, including upper and lower case.
 
 ## Integrity rules and transactions
 
@@ -331,6 +423,7 @@ The database does not check whether `PASS` or `GAP` is the correct result for a 
 - They extend `Repository`, not `JpaRepository`, and declare only what the workflow needs. There are no delete methods.
 - To update a record, load it inside a transaction and change it. Hibernate writes the change at commit.
 - `ControlCode` is declared in the order BR-01 to BR-05. Rules, settings and findings are returned in no particular order, so sort by it before display.
+- `findAssigned` returns `AssignedReview` rows for the list, not entities. Use `findByIdAndOfficerId` to work with one review.
 - For the audit history, start with `ScrollPosition.keyset()` and continue from the position of the last event received.
 
 **Revision**

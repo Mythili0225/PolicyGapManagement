@@ -16,15 +16,26 @@ import com.policygapmanagement.entity.Review;
 /** Reviews are preloaded. Change a loaded review inside a transaction to update it. */
 public interface ReviewRepository extends Repository<Review, Long> {
 
-	/** Reviews of one officer. A null client or status matches all. */
-	@EntityGraph(attributePaths = { "assignment", "policy" })
+	/**
+	 * Reviews of one officer with the result of their latest run. A null client or status matches all.
+	 *
+	 * <p>
+	 * One statement, so every value comes from the same moment. A run number is unique within a review, and the
+	 * gaps are counted in a subquery, so each review appears once.
+	 */
 	@Query("""
-			select r from Review r
+			select new com.policygapmanagement.repository.AssignedReview(r.id, r.status, r.revision, a, run.passedCount,
+			    (select count(f) from Finding f
+			     where f.assessment = run and f.outcome = com.policygapmanagement.common.FindingOutcome.GAP))
+			from Review r
+			join r.assignment a
+			left join Assessment run on run.review = r
+			    and run.runNo = (select max(latest.runNo) from Assessment latest where latest.review = r)
 			where r.officer.id = :officerId
-			  and (:clientRef is null or r.assignment.clientRef = :clientRef)
+			  and (:clientRef is null or a.clientRef = :clientRef)
 			  and (:status is null or r.status = :status)
-			order by r.id""")
-	List<Review> findAssigned(Long officerId, String clientRef, ReviewStatus status);
+			order by a.clientRef, r.id""")
+	List<AssignedReview> findAssigned(Long officerId, String clientRef, ReviewStatus status);
 
 	/** Empty if the review belongs to another officer. */
 	@EntityGraph(attributePaths = { "assignment", "policy" })

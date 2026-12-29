@@ -31,7 +31,7 @@ import com.policygapmanagement.common.ReviewStatus;
  * Uses the account that owns the tables, because the application may not add officers, assignments, policies or
  * reviews. Everything happens in one transaction.
  */
-final class SampleDataRegistration {
+public final class SampleDataRegistration {
 
 	static final String LOGIN_NAME = "officer_demo";
 
@@ -53,7 +53,7 @@ final class SampleDataRegistration {
 			LocalDate effectiveDate, Map<ControlCode, String> targets) {
 	}
 
-	SampleDataRegistration(DataSource dataSource) {
+	public SampleDataRegistration(DataSource dataSource) {
 		this.jdbc = new JdbcTemplate(dataSource);
 		this.transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
 	}
@@ -62,7 +62,7 @@ final class SampleDataRegistration {
 	 * Returns the number of rows added to each table. Empty if everything was already registered.
 	 * @param password only used, and only required, if the officer does not exist yet
 	 */
-	Map<String, Integer> register(String password) {
+	public Map<String, Integer> register(String password) {
 		Map<String, Integer> added = new LinkedHashMap<>();
 		try {
 			transaction.executeWithoutResult(status -> register(password, added));
