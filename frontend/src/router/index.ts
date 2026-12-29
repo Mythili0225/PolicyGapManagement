@@ -1,14 +1,53 @@
+import { isAxiosError } from 'axios'
 import { createRouter, createWebHistory } from 'vue-router'
 
-import InitializationView from '@/views/InitializationView.vue'
+import { http } from '@/services/http'
+import { useSessionStore } from '@/stores/session'
+import DashboardView from '@/views/DashboardView.vue'
+import SignInView from '@/views/SignInView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    // Temporary. The sign-in screen (S01) replaces it.
-    { path: '/', name: 'initialization', component: InitializationView },
-    { path: '/:path(.*)*', redirect: '/' },
+    { path: '/login', name: 'login', component: SignInView },
+    { path: '/home', name: 'home', component: DashboardView },
+    // Connection check for developers. Not part of the production build.
+    ...(import.meta.env.DEV
+      ? [
+          {
+            path: '/setup',
+            name: 'setup',
+            component: () => import('@/views/InitializationView.vue'),
+          },
+        ]
+      : []),
+    { path: '/:path(.*)*', redirect: '/home' },
   ],
+})
+
+/** Every route except these two needs a signed-in officer. The backend also checks each request itself. */
+router.beforeEach(async (to) => {
+  if (to.name === 'setup') return true
+  const session = useSessionStore()
+  if (to.name === 'login') {
+    if (!session.csrfToken && !session.failure) await session.refresh()
+    return session.officer ? { name: 'home' } : true
+  }
+  await session.refresh()
+  return session.officer ? true : { name: 'login' }
+})
+
+// Any call that finds the session expired leads back to the sign-in screen.
+http.interceptors.response.use(undefined, async (error: unknown) => {
+  if (isAxiosError(error) && error.response?.status === 401) {
+    const session = useSessionStore()
+    // Not while signing in or out, where 401 has its own meaning.
+    if (session.officer && !session.pending) {
+      session.expire()
+      await router.replace({ name: 'login' })
+    }
+  }
+  throw error
 })
 
 export default router

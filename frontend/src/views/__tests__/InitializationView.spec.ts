@@ -11,7 +11,7 @@ import { fetchHealth } from '@/services/health'
 vi.mock('@/services/health')
 
 async function mountApp() {
-  await router.push('/')
+  await router.push('/setup')
   const wrapper = mount(App, { global: { plugins: [createPinia(), router, createAppI18n()] } })
   await flushPromises()
   return wrapper

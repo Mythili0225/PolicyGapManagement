@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import BrandLogo from '@/components/BrandLogo.vue'
 import LanguageSwitch from '@/components/LanguageSwitch.vue'
+import OfficerMenu from '@/components/OfficerMenu.vue'
+import { useSessionStore } from '@/stores/session'
+
+const session = useSessionStore()
 </script>
 
 <template>
   <header>
     <BrandLogo />
-    <LanguageSwitch />
+    <LanguageSwitch class="push" />
+    <OfficerMenu v-if="session.officer" :officer="session.officer" />
   </header>
   <main>
     <slot />
@@ -17,13 +22,16 @@ import LanguageSwitch from '@/components/LanguageSwitch.vue'
 header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
   min-height: 76px;
   padding: 14px 3%;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
+}
+
+.push {
+  margin-left: auto;
 }
 
 main {
@@ -34,6 +42,15 @@ main {
 }
 
 @media (max-width: 760px) {
+  header {
+    gap: 6px;
+  }
+
+  header :deep(button) {
+    padding: 9px;
+    font-size: 12px;
+  }
+
   main {
     padding: 18px 12px;
   }

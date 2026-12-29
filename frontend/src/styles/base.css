@@ -85,6 +85,45 @@ button.link {
   color: var(--green);
 }
 
+input {
+  width: 100%;
+  padding: 10px 15px;
+  border: 1px solid #a8bbbf;
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+input:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--bad-text);
+}
+
+label {
+  display: block;
+  margin: 8px 0 6px;
+  font-weight: 600;
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
 .pill {
   display: inline-block;
   padding: 4px 9px;

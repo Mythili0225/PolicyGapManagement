@@ -7,6 +7,41 @@ const en: typeof ja = {
   language: {
     switch: '日本語',
   },
+  loading: 'Loading…',
+  role: {
+    SECURITY_OFFICER: 'Security Officer',
+  },
+  signIn: {
+    title: 'Sign in',
+    headline: 'Customer security compliance',
+    summary: 'Review a laptop transfer from assessment through correction and approval.',
+    instruction: 'Use your Security Officer account.',
+    loginName: 'Login ID',
+    loginNameRequired: 'Enter your login ID.',
+    password: 'Password',
+    passwordRequired: 'Enter your password.',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    submit: 'Sign in',
+    pending: 'Signing in…',
+  },
+  signOut: 'Sign out',
+  dashboard: {
+    title: 'Dashboard',
+    signedInAs: 'Signed in as',
+    underDevelopment: 'The dashboard is under development.',
+  },
+  // M01 to M11 are the message keys of the backend.
+  failure: {
+    M01: 'Sign-in failed or your session expired. Sign in again.',
+    M02: 'You cannot perform this action. Reload the page and try again.',
+    M06: 'Check your input.',
+    M11: 'An unexpected server error occurred. Try again shortly. If it continues, give the error ID to your administrator.',
+    timeout: 'The server did not respond in time. Try again shortly.',
+    unreachable: 'The server cannot be reached. Try again shortly.',
+    unexpected: 'The server sent an unexpected response. Try again shortly.',
+    traceId: 'Error ID',
+  },
   setup: {
     heading: 'Development setup check',
     description: 'A temporary screen used until the business screens are built.',
