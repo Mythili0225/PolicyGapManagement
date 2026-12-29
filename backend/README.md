@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03) and list their reviews (A04). The other review APIs are not built yet.
+Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03) list their reviews (A04) and read one in detail (A05). The other review APIs are not built yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -224,7 +224,7 @@ DELETE /api/v1/session      X-CSRF-TOKEN: <token 2>
 | --- | --- | --- |
 | 401 `AUTH` | M01 | Sign-in failed, not signed in, or the session expired |
 | 403 `DENIED` | M02 | CSRF token missing or wrong, or the role is not allowed |
-| 404 `MISSING` | M03 | No such endpoint |
+| 404 `MISSING` | M03 | No such endpoint, or no such review for this officer |
 | 422 `REQUEST` | M06 | The body is not valid JSON, or a parameter is invalid |
 | 500 `SAVE` | M11 | Unexpected failure |
 
@@ -368,6 +368,96 @@ One SQL statement reads everything, whatever the number of reviews, so the list 
 - There is no paging. The officer's whole list is returned.
 - Clients are matched by their exact reference, including upper and lower case.
 
+## Review details (A05)
+
+`GET /api/v1/reviews/{id}` returns everything recorded for one review of the signed-in officer. It is read-only: it never confirms requirements, runs an assessment, or changes a status or revision.
+
+| Request | Answer |
+| --- | --- |
+| Own review | 200 |
+| Review of another officer, or an ID that does not exist | 404 `MISSING`, the same for both |
+| Invalid ID, such as `0` or `abc` | 404 `MISSING` |
+| Not signed in, session expired or account deactivated | 401 `AUTH` |
+| Policy and assignment name different clients or projects | 500 `SAVE`. The log names the review |
+
+```text
+GET /api/v1/reviews/2
+```
+
+With the registered sample data, Client B. The IDs may differ, and three of the five rules are left out here:
+
+```json
+{
+  "reviewId": 2,
+  "status": "REVIEW_REQUIREMENTS",
+  "revision": 0,
+  "confirmed": false,
+  "confirmedAt": null,
+  "assignment": {
+    "clientRef": "Client B",
+    "projectRef": "PRJ-002",
+    "projectName": { "en": "Banking System", "ja": "銀行システム開発" },
+    "employeeRef": "EMP-001",
+    "employeeName": { "en": "Arjun", "ja": "アルジュン" },
+    "deviceRef": "PC-001",
+    "startDate": "2027-01-12",
+    "endDate": null
+  },
+  "policy": {
+    "policyId": 2,
+    "version": "CNT-002 v1",
+    "effectiveDate": "2026-12-01",
+    "rules": [
+      { "controlCode": "USB", "clause": "§4.1", "operator": "EQ", "targetValue": "BLOCKED", "unit": null },
+      { "controlCode": "LOCK", "clause": "§4.3", "operator": "LTE", "targetValue": "5", "unit": "min" }
+    ]
+  },
+  "settings": [],
+  "latestRun": null,
+  "request": null,
+  "evidence": []
+}
+```
+
+These parts are filled as the review progresses:
+
+| Field | Contents | Empty until |
+| --- | --- | --- |
+| `settings` | `controlCode`, `observedValue`, `source`, `observedAt`. Values are `null` where a draft is incomplete | Settings are recorded |
+| `latestRun` | `runId`, `runNo`, `assessedAt`, `passedCount`, `requiredCount`, and `findings` with `controlCode`, `effectiveValue`, `outcome`, `reason` | The first completed assessment |
+| `request` | `correctionId`, `runId`, `status`, `ownerTeam`, `dueDate`, `instructions`, `items`, and the latest `response` with its version, decision and return reason | A correction is requested |
+| `evidence` | Reports of that response, with `openedAt` and `reviewedAt` | IT responds |
+
+- Lists are in the order BR-01 to BR-05. Dates are `YYYY-MM-DD` and times are UTC.
+- `request` is the most recent correction request. It stays after the recheck, so compare its `runId` with `latestRun.runId`.
+- Send `revision` as `If-Match` with the next command.
+- The storage location of a report, the officer and account data are never returned.
+
+**How it works**
+
+| Class | Task |
+| --- | --- |
+| `ReviewController` | Takes the officer from the session, never from the request |
+| `ReviewService.detail` | Reads the records and checks that policy and assignment match |
+| `ReviewDetailResponse` | The answer |
+
+- `findByIdAndOfficerId` finds the review only if it belongs to the officer, and loads its assignment and policy with it.
+- Each other kind of record is read with one statement, whatever the number of rows. An unassessed review takes 6 statements and a complete one 11, including the account check.
+- The transaction is read-only at `REPEATABLE READ`. All statements see the same moment, so the revision always belongs to the details next to it. Commands must keep `READ COMMITTED`, as described under [Integrity rules](#integrity-rules-and-transactions).
+
+**Tests**
+
+```powershell
+.\mvnw.cmd verify "-Dtest=SecurityConfigTest" "-Dit.test=ReviewDetailIT"
+```
+
+`ReviewDetailIT` uses its own temporary database, never the local records.
+
+**Limits**
+
+- Only the latest run, request and response are returned. Earlier ones stay in the database.
+- Tomcat rejects malformed addresses, such as an ID containing `%00`, with its own 400 page instead of a JSON error.
+
 ## Integrity rules and transactions
 
 The database rejects data that breaks these rules, whichever account writes it. Each rejection is a PostgreSQL `check_violation` (SQLSTATE 23514), which Spring reports as `DataIntegrityViolationException`.
@@ -384,7 +474,7 @@ When you write services:
 - **Save a run and its five findings in one transaction.** The assessment is checked at commit, so the error appears when the transaction ends, not at the insert. Catch it outside the `@Transactional` method.
 - **Save an incomplete device record without a run.** Store only the `setting` rows, and audit it as `DRAFT_SAVED` with `INCOMPLETE`. If a run is rejected, everything in its transaction is undone, including settings saved with it.
 - **Save the approval last**, after the response, evidence marks, correction and recheck. It is checked immediately.
-- **Keep the default `READ COMMITTED` isolation.** Rule edits and confirmations of the same policy wait for each other, and so do new runs and approvals of the same review. The one that waits is then checked against what the other committed. This does not hold at `REPEATABLE READ`.
+- **Keep the default `READ COMMITTED` isolation in every transaction that writes.** Rule edits and confirmations of the same policy wait for each other, and so do new runs and approvals of the same review. The one that waits is then checked against what the other committed. This does not hold at `REPEATABLE READ`.
 
 V6 also checks existing records. If any break the rules, it lists them and applies nothing.
 

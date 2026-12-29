@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, useTemplateRef } from 'vue'
+import { onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 
 import FailureMessage from '@/components/FailureMessage.vue'
 import ReviewFilters from '@/components/ReviewFilters.vue'
@@ -14,15 +15,13 @@ import { useSessionStore } from '@/stores/session'
 const { t } = useI18n()
 const session = useSessionStore()
 const reviews = useReviewStore()
-const details = useTemplateRef('details')
+const router = useRouter()
 
 onMounted(reviews.load)
 
-/** Shows the review above the list. Once S03 exists, this is the place to go there instead. */
-async function open(reviewId: number) {
-  reviews.select(reviewId)
-  await nextTick()
-  details.value?.focus()
+/** S03 selects the review once it has been read. */
+function open(reviewId: number) {
+  return router.push({ name: 'projects', params: { reviewId } })
 }
 </script>
 
@@ -47,10 +46,10 @@ async function open(reviewId: number) {
 
   <div v-if="reviews.list" class="content" :aria-busy="reviews.loading">
     <SummaryCards :counts="reviews.list.counts" />
-    <div v-if="reviews.selected" ref="details" class="details" tabindex="-1">
+    <template v-if="reviews.selected">
       <SelectedReview :review="reviews.selected" />
       <WorkflowSteps :status="reviews.selected.status" />
-    </div>
+    </template>
     <section>
       <h2 id="review-list">{{ t('dashboard.reviews') }}</h2>
       <ReviewTable
@@ -86,11 +85,6 @@ async function open(reviewId: number) {
 
 .content[aria-busy='true'] {
   opacity: 0.55;
-}
-
-.details {
-  scroll-margin: 10px;
-  outline: none;
 }
 
 section {

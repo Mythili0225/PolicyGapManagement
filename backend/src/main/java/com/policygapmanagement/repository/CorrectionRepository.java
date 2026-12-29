@@ -15,6 +15,9 @@ public interface CorrectionRepository extends Repository<Correction, Long> {
 	/** Empty if the correction belongs to another officer's review. */
 	Optional<Correction> findByIdAndAssessmentReviewOfficerId(Long id, Long officerId);
 
+	/** The most recent request of a review, whether or not a later run has passed. */
+	Optional<Correction> findFirstByAssessmentReviewIdOrderByAssessmentRunNoDesc(Long reviewId);
+
 	/** The request for the latest run. Empty if that run passed or has no request yet. */
 	@Query("""
 			select c from Correction c

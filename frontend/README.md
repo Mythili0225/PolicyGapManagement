@@ -1,6 +1,6 @@
 # PolicyGapManagement frontend
 
-Vue 3, TypeScript and Vite. Officers can sign in and out (S01) and see their reviews on the dashboard (S02). The other business screens are not built yet.
+Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02) and check the client, project, employee and agreement of a review (S03). The other business screens are not built yet.
 
 Run every command in Windows PowerShell from the `frontend` folder. You need Node.js 26 (or 24.15 and later).
 
@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts` covers the dashboard in the same way. Both use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
+`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts` and `assignment.spec.ts` cover S02 and S03 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
 
 `npm run build` also runs the type check and writes to `dist`. `npm run lint:fix` and `npm run format` correct files in place. `npm run test:watch` reruns tests as you edit.
 
@@ -51,11 +51,12 @@ http://localhost:5173/setup shows whether the backend can be reached. It exists 
 
 ## Sign-in
 
-| Path          | Screen           | Access             |
-| ------------- | ---------------- | ------------------ |
-| `/login`      | S01 Sign in      | Public             |
-| `/home`       | S02 Dashboard    | Signed-in officers |
-| Anything else | Leads to `/home` |                    |
+| Path                  | Screen                   | Access             |
+| --------------------- | ------------------------ | ------------------ |
+| `/login`              | S01 Sign in              | Public             |
+| `/home`               | S02 Dashboard            | Signed-in officers |
+| `/projects/:reviewId` | S03 Clients and projects | Signed-in officers |
+| Anything else         | Leads to `/home`         |                    |
 
 | File                   | Task                                                       |
 | ---------------------- | ---------------------------------------------------------- |
@@ -106,23 +107,48 @@ Shows the reviews and counts from `GET /api/v1/reviews` (A04, see [backend/READM
 | `utils/workflow.ts`             | Step, next screen and color of each status                     |
 
 - The list is read when the screen opens, when a filter changes and on Refresh. If answers overlap, only the last request counts.
+- Open leads to S03. The review opened last stays selected.
 - Until the officer opens a review, the first one that is not approved is selected.
 - If reading fails, the old data is removed, because it may no longer match the filters.
 - Filters and selection last until sign-out or a page reload. Signing out or an expired session clears every review from memory.
 
 **Adding a screen**
 
-Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S03, add a route named `projects` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry and the next action then work without further changes. Change `open` in `DashboardView.vue` if the Open button should lead there too.
+Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S04, add a route named `requirements` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry, the next action and the button on S03 then work without further changes.
 
 **Known limits**
 
-- Open shows the review on the dashboard, because S03 does not exist yet.
 - The client filter offers the clients seen so far. A new client appears after a refresh without filters.
 - An idle dashboard notices an expired session only at the next action.
 
+## Clients and projects
+
+Shows who and what is under review, from `GET /api/v1/reviews/{id}` (A05, see [backend/README.md](../backend/README.md#review-details-a05)). Nothing can be changed here, and opening it confirms nothing.
+
+| File                          | Task                                                       |
+| ----------------------------- | ---------------------------------------------------------- |
+| `views/AssignmentView.vue`    | The screen, with loading and error states                  |
+| `components/DetailList.vue`   | A titled group of values                                   |
+| `components/ScreenButton.vue` | Button to another screen, unavailable until that is built  |
+| `stores/reviewDetail.ts`      | The open review. Cleared at sign-out and on session expiry |
+| `types/reviewDetail.ts`       | Shape of the A05 answer                                    |
+
+**Navigation**
+
+- Officers get here with Open or the next action on the dashboard, or from the menu, which uses the selected review.
+- The address contains the review ID, so reloading or a saved link opens the same review. The browser's Back button works too.
+- Returning to the dashboard keeps the filters and the selected review.
+- An invalid ID, or a review of another officer, shows M03 and the way back to the dashboard.
+
+**Known limits**
+
+- "View security requirements" is unavailable until S04 exists.
+- The officer is asked to compare the assignment, but cannot record the result here.
+- The agreement is shown by version, date and number of controls. The database holds no agreement title or file.
+
 ## Languages
 
-Text lives in `src/locales/ja.ts` and `src/locales/en.ts`. Japanese is the default. TypeScript reports an error if the English file is missing a key. Names come from the backend in both languages. Switching keeps everything typed so far, the filters and the selected review.
+Text lives in `src/locales/ja.ts` and `src/locales/en.ts`. Japanese is the default. TypeScript reports an error if the English file is missing a key. Names come from the backend in both languages. Switching keeps everything typed so far, the filters and the open review.
 
 The chosen language is saved in `localStorage` as `policygapmanagement.language`. Nothing else is stored there.
 

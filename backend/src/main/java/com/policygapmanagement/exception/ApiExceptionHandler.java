@@ -4,7 +4,6 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -12,7 +11,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import com.policygapmanagement.dto.ErrorResponse;
 
@@ -42,10 +43,21 @@ public class ApiExceptionHandler {
 		return errors.response(ErrorCode.DENIED, request);
 	}
 
-	/** A body that is not valid JSON, or a parameter of the wrong type, such as an unknown status. */
-	@ExceptionHandler({ HttpMessageNotReadableException.class, TypeMismatchException.class })
-	ResponseEntity<ErrorResponse> unreadable(HttpServletRequest request) {
+	@ExceptionHandler
+	ResponseEntity<ErrorResponse> unreadable(HttpMessageNotReadableException ex, HttpServletRequest request) {
 		return errors.response(ErrorCode.REQUEST, request);
+	}
+
+	@ExceptionHandler
+	ResponseEntity<ErrorResponse> missing(RecordMissingException ex, HttpServletRequest request) {
+		return errors.response(ErrorCode.MISSING, request);
+	}
+
+	/** An ID in the path that is not a number names no record. Any other wrong type is invalid input. */
+	@ExceptionHandler
+	ResponseEntity<ErrorResponse> wrongType(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+		boolean path = ex.getParameter().hasParameterAnnotation(PathVariable.class);
+		return errors.response(path ? ErrorCode.MISSING : ErrorCode.REQUEST, request);
 	}
 
 	@ExceptionHandler

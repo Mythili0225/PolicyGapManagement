@@ -1,24 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 
+import ScreenButton from '@/components/ScreenButton.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import type { ReviewSummary } from '@/types/review'
 import { localize } from '@/utils/localize'
 import { WORKFLOW } from '@/utils/workflow'
 
-const props = defineProps<{ review: ReviewSummary }>()
+defineProps<{ review: ReviewSummary }>()
 
 const { t, locale } = useI18n()
-const router = useRouter()
-
-const screen = computed(() => WORKFLOW[props.review.status].screen)
-const available = computed(() => router.hasRoute(screen.value))
-
-function proceed() {
-  return router.push({ name: screen.value, params: { reviewId: props.review.reviewId } })
-}
 </script>
 
 <template>
@@ -30,18 +21,9 @@ function proceed() {
           {{ t(review.status === 'APPROVED' ? 'selected.approved' : 'selected.title') }}
         </h2>
       </div>
-      <div class="next">
-        <button
-          type="button"
-          class="primary"
-          :disabled="!available"
-          :aria-describedby="available ? undefined : 'next-unavailable'"
-          @click="proceed"
-        >
-          {{ t(`nextAction.${review.status}`) }} <span aria-hidden="true">→</span>
-        </button>
-        <small v-if="!available" id="next-unavailable">{{ t('selected.unavailable') }}</small>
-      </div>
+      <ScreenButton :screen="WORKFLOW[review.status].screen" :review-id="review.reviewId">
+        {{ t(`nextAction.${review.status}`) }}
+      </ScreenButton>
     </div>
     <dl>
       <div>
@@ -89,14 +71,6 @@ h2 {
   color: #075c55;
 }
 
-.next {
-  text-align: right;
-}
-
-.next small {
-  margin-top: 4px;
-}
-
 dl {
   margin: 16px 0 0;
 }
@@ -121,15 +95,6 @@ dd {
 @media (max-width: 760px) {
   .hero {
     padding: 15px;
-  }
-
-  .next {
-    flex: 1 0 100%;
-    text-align: left;
-  }
-
-  .next button {
-    width: 100%;
   }
 
   dl > div {

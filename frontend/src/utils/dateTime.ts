@@ -8,3 +8,8 @@ const jst = new Intl.DateTimeFormat('ja-JP', {
 export function formatJst(date: Date): string {
   return `${jst.format(date)} JST`
 }
+
+/** A calendar date such as 2027-01-12. It has no time zone, so it is never converted. */
+export function formatDate(date: string): string {
+  return date.replaceAll('-', '/')
+}

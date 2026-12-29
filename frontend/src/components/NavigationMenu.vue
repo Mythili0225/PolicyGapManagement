@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
 import { useReviewStore } from '@/stores/reviews'
 import { SCREENS, type Screen } from '@/utils/workflow'
 
 const { t } = useI18n()
+const route = useRoute()
 const router = useRouter()
 const reviews = useReviewStore()
 
-/** Every screen except the dashboard shows the selected review. Null while there is nothing to open. */
+/** The other screens show the review in the address, or the one selected on the dashboard. Null if unavailable. */
 function target(screen: Screen) {
   if (screen === 'home') return { name: screen }
-  const reviewId = reviews.selected?.reviewId
+  const reviewId = route.params.reviewId ?? reviews.selected?.reviewId
   return reviewId && router.hasRoute(screen) ? { name: screen, params: { reviewId } } : null
 }
 </script>

@@ -32,7 +32,7 @@ export interface SignInResponse {
 
 /** Why a request failed: a message key from the backend, or a problem reaching it. */
 export interface ApiFailure {
-  key: 'M01' | 'M02' | 'M06' | 'M11' | RequestFailure
+  key: 'M01' | 'M02' | 'M03' | 'M06' | 'M11' | RequestFailure
   /** Only for unexpected server failures. The same ID is in the backend log. */
   traceId?: string
 }

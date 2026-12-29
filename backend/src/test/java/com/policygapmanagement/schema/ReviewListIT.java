@@ -7,36 +7,17 @@ import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
-import java.util.UUID;
 import java.util.stream.Stream;
-
-import jakarta.persistence.EntityManagerFactory;
 
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
-import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.JdbcTransactionManager;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 import com.policygapmanagement.Browser;
-import com.policygapmanagement.TemporaryDatabase;
 import com.policygapmanagement.common.ReviewStatus;
 import com.policygapmanagement.sampledata.SampleDataRegistration;
 import com.policygapmanagement.schema.SchemaFixture.Run;
@@ -47,68 +28,9 @@ import static com.policygapmanagement.Browser.json;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Reads the review list (A04) over HTTP from a temporary database. */
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = "spring.jpa.properties.hibernate.generate_statistics=true")
-@DirtiesContext
-class ReviewListIT {
+class ReviewListIT extends ReviewApiTestSupport {
 
 	private static final String REVIEWS = "/api/v1/reviews";
-
-	private static final String PASSWORD = UUID.randomUUID().toString();
-
-	private static final List<String> TABLES = List.of("officer", "assignment", "policy", "rule", "review", "setting",
-			"assessment", "finding", "correction", "correction_item", "response", "evidence", "evidence_review",
-			"approval", "audit_event");
-
-	private static TemporaryDatabase database;
-
-	@Autowired
-	private ServletWebServerApplicationContext server;
-
-	@Autowired
-	private PasswordEncoder passwordEncoder;
-
-	@Autowired
-	private EntityManagerFactory entityManagerFactory;
-
-	private JdbcTemplate owner;
-
-	private TransactionTemplate transaction;
-
-	private long officer;
-
-	@BeforeAll
-	static void createDatabase() throws Exception {
-		if (database == null) {
-			database = new TemporaryDatabase();
-		}
-	}
-
-	@DynamicPropertySource
-	static void useTemporaryDatabase(DynamicPropertyRegistry registry) throws Exception {
-		createDatabase();
-		registry.add("DB_URL", database::url);
-		registry.add("DB_APP_USERNAME", () -> "policygap_app");
-		registry.add("DB_APP_PASSWORD", () -> database.appPassword);
-		registry.add("DB_MIGRATION_USERNAME", () -> "policygap_migrator");
-		registry.add("DB_MIGRATION_PASSWORD", () -> database.migrationPassword);
-	}
-
-	@AfterAll
-	static void removeDatabase() {
-		database.close();
-	}
-
-	@BeforeEach
-	void createOfficer() {
-		owner = new JdbcTemplate(database.owner());
-		transaction = new TransactionTemplate(new JdbcTransactionManager(owner.getDataSource()));
-		owner.execute("truncate " + String.join(", ", TABLES));
-		officer = SchemaFixture.insert(owner, """
-				insert into officer (login_name, password_hash, role, active)
-				values ('test_officer', ?, 'SECURITY_OFFICER', true) returning officer_id""",
-				passwordEncoder.encode(PASSWORD));
-	}
 
 	// Sample data
 
@@ -143,7 +65,7 @@ class ReviewListIT {
 	@Test
 	void refusesAnonymousRequests() throws Exception {
 		review("Client A", "PC-1");
-		Browser browser = new Browser(server.getWebServer().getPort());
+		Browser browser = anonymous();
 		assertError(browser.send("GET", REVIEWS, null), 401, "AUTH", "M01");
 		assertError(browser.send("GET", REVIEWS + "?status=NONSENSE", null), 401, "AUTH", "M01");
 	}
@@ -338,52 +260,6 @@ class ReviewListIT {
 		assertThat(body.at("/items/0/passedCount").asInt()).isEqualTo(passed);
 		assertThat(body.at("/items/0/openGapCount").asInt()).isEqualTo(gaps);
 		assertCounts(body, 1, 1, 0, gaps);
-	}
-
-	/** A review that belongs to the test officer. */
-	private Seed review(String client, String device) {
-		return transaction.execute(status -> {
-			Seed seed = SchemaFixture.seed(owner, UUID.randomUUID().toString());
-			owner.update("update review set officer_id = ? where review_id = ?", officer, seed.review());
-			owner.update("delete from officer where officer_id = ?", seed.officer());
-			owner.update("update assignment set client_ref = ?, device_ref = ? where assignment_id = ?", client, device,
-					seed.assignment());
-			// The version keeps policies apart, because one client can have several reviews.
-			owner.update("update policy set client_ref = ?, version = ? where policy_id = ?", client,
-					seed.policy(), seed.policy());
-			return new Seed(client, officer, seed.assignment(), seed.policy(), seed.rules(), seed.review());
-		});
-	}
-
-	private long firstRun(Seed seed, Map<String, String> values) {
-		return transaction.execute(status -> {
-			SchemaFixture.confirm(owner, seed);
-			owner.update("update review set status = 'GAPS_FOUND' where review_id = ?", seed.review());
-			return SchemaFixture.saveRun(owner, seed, SchemaFixture.settings(owner, seed, values), 1, null, values);
-		});
-	}
-
-	private void approve(Seed seed) {
-		long run = firstRun(seed, SchemaFixture.COMPLIANT);
-		SchemaFixture.approve(owner, seed, run);
-		owner.update("update review set status = 'APPROVED' where review_id = ?", seed.review());
-	}
-
-	/** Every row, including the ID of the transaction that wrote it. */
-	private Map<String, Object> contents() {
-		Map<String, Object> contents = new TreeMap<>();
-		TABLES.forEach(table -> contents.put(table,
-				owner.queryForList("select xmin::text, t::text from " + table + " t order by t::text")));
-		return contents;
-	}
-
-	private Browser signedIn(String loginName) throws Exception {
-		Browser browser = new Browser(server.getWebServer().getPort());
-		browser.open();
-		HttpResponse<String> response = browser.login(loginName, PASSWORD);
-		assertThat(response.statusCode()).isEqualTo(200);
-		browser.csrfToken = json(response).get("csrfToken").asString();
-		return browser;
 	}
 
 	private static JsonNode list(Browser browser, String query) throws Exception {

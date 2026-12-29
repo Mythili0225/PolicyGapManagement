@@ -64,6 +64,12 @@ async function openRow(index: number) {
   await flushPromises()
 }
 
+/** Opens a review and returns, which keeps it selected. */
+async function visitRow(index: number) {
+  await openRow(index)
+  await click('ダッシュボードに戻る')
+}
+
 /** Holds the next review lists back until they are released one by one. */
 function hold() {
   const waiting: ((index?: number) => void)[] = []
@@ -180,47 +186,54 @@ describe('selected review', () => {
     expect(page.findAll('tbody tr')[1]!.classes()).toContain('selected')
   })
 
-  it('shows the opened review without leaving the dashboard or calling the backend', async () => {
+  it('keeps the opened review selected after returning', async () => {
     await open()
-    await openRow(0)
+    await visitRow(0)
+    expect(path()).toBe('/home')
     expect(hero().text()).toContain('Client X · プロジェクトX')
     expect(hero().text()).toContain('承認が完了しました')
     expect(step()).toBe('6 報告書')
-    expect(document.activeElement?.contains(hero().element)).toBe(true)
-    expect(path()).toBe('/home')
-    expect(backend.listed()).toHaveLength(1)
+    expect(page.findAll('tbody tr')[0]!.classes()).toContain('selected')
   })
 
-  it('leads to the next screen as soon as that screen exists', async () => {
+  it('leads to S03 while the requirements are unconfirmed', async () => {
     await open()
-    expect(button('契約と要件を確認 →').attributes('disabled')).toBeDefined()
+    await click('契約と要件を確認 →')
+    expect(path()).toBe('/projects/12')
+  })
+
+  it('leads to a later screen as soon as that screen exists', async () => {
+    backend.reviews = [REVIEWS[2]!]
+    await open()
+    expect(button('是正を依頼 →').attributes('disabled')).toBeDefined()
     expect(hero().text()).toContain('この画面は準備中です。')
     router.addRoute({
-      path: '/test-projects/:reviewId',
-      name: 'projects',
+      path: '/test-gaps/:reviewId',
+      name: 'gaps',
       component: { template: '<i />' },
+      meta: { menu: true },
     })
     try {
       await open()
       const links = page.findAll('nav a').map((link) => link.attributes('href'))
-      expect(links).toEqual(['/home', '/test-projects/12'])
-      await click('契約と要件を確認 →')
-      expect(path()).toBe('/test-projects/12')
+      expect(links).toEqual(['/home', '/projects/13', '/test-gaps/13'])
+      await click('是正を依頼 →')
+      expect(path()).toBe('/test-gaps/13')
     } finally {
-      router.removeRoute('projects')
+      await router.push('/setup')
+      router.removeRoute('gaps')
     }
   })
 })
 
 describe('menu', () => {
-  it('offers only the dashboard and marks the other screens as unavailable', async () => {
+  it('offers the finished screens and marks the others as unavailable', async () => {
     await open()
     const links = page.findAll('nav a')
-    expect(links.map((link) => link.text())).toEqual(['ダッシュボード'])
+    expect(links.map((link) => link.text())).toEqual(['ダッシュボード', '顧客・プロジェクト'])
     expect(links[0]!.attributes('aria-current')).toBe('page')
     const others = page.findAll('nav button')
     expect(others.map((entry) => entry.get('span').text().replace('準備中', '').trim())).toEqual([
-      '顧客・プロジェクト',
       'セキュリティ要件',
       '配属・端末',
       'ギャップ分析・是正',
@@ -283,7 +296,7 @@ describe('filters', () => {
 
   it('returns to the opened review when a filter no longer hides it', async () => {
     await open()
-    await openRow(2)
+    await visitRow(2)
     await choose('顧客で絞り込む', 'Client X')
     expect(hero().text()).toContain('PC-X')
     await click('クリア')
@@ -318,7 +331,7 @@ describe('loading', () => {
   it('refreshes with the same filters and selection', async () => {
     await open()
     await choose('顧客で絞り込む', 'Client Y')
-    await openRow(1)
+    await visitRow(1)
     backend.reviews = REVIEWS.map((item) => ({ ...item, status: 'IN_PROGRESS' as const }))
     await click('更新')
     expect(backend.listed().at(-1)!.params).toEqual({ clientRef: 'Client Y', status: undefined })
@@ -410,7 +423,7 @@ describe('language', () => {
   it('switches in place and keeps filters and selection', async () => {
     await open()
     await choose('顧客で絞り込む', 'Client Y')
-    await openRow(1)
+    await visitRow(1)
     await click('English')
     expect(page.get('h1').text()).toBe('Dashboard')
     expect(select('Filter by client').element.value).toBe('Client Y')
@@ -426,7 +439,8 @@ describe('language', () => {
     expect(step()).toBe('3 Correction')
     // Only the switch itself and nothing else stays Japanese.
     expect(page.text().replace('日本語', '')).not.toMatch(/[぀-ヿ一-鿿]/)
-    expect(backend.listed()).toHaveLength(2)
+    // On entry, after the filter and after returning. Not for the language.
+    expect(backend.listed()).toHaveLength(3)
   })
 
   it('is remembered after a reload', async () => {

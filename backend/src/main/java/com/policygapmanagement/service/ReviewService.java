@@ -4,17 +4,34 @@ import java.util.List;
 import java.util.function.Predicate;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import com.policygapmanagement.common.ControlCode;
 import com.policygapmanagement.common.ReviewStatus;
+import com.policygapmanagement.dto.ReviewDetailResponse;
+import com.policygapmanagement.dto.ReviewDetailResponse.Run;
 import com.policygapmanagement.dto.ReviewListResponse;
 import com.policygapmanagement.dto.ReviewListResponse.Counts;
 import com.policygapmanagement.dto.ReviewListResponse.Item;
 import com.policygapmanagement.entity.Assignment;
+import com.policygapmanagement.entity.Correction;
+import com.policygapmanagement.entity.Policy;
+import com.policygapmanagement.entity.Response;
+import com.policygapmanagement.entity.Review;
+import com.policygapmanagement.exception.RecordMissingException;
+import com.policygapmanagement.repository.AssessmentRepository;
 import com.policygapmanagement.repository.AssignedReview;
+import com.policygapmanagement.repository.CorrectionItemRepository;
+import com.policygapmanagement.repository.CorrectionRepository;
+import com.policygapmanagement.repository.EvidenceRepository;
+import com.policygapmanagement.repository.EvidenceReviewRepository;
+import com.policygapmanagement.repository.FindingRepository;
+import com.policygapmanagement.repository.ResponseRepository;
 import com.policygapmanagement.repository.ReviewRepository;
+import com.policygapmanagement.repository.RuleRepository;
+import com.policygapmanagement.repository.SettingRepository;
 
 /** Reads the reviews assigned to an officer. */
 @Service
@@ -22,8 +39,38 @@ public class ReviewService {
 
 	private final ReviewRepository reviews;
 
-	public ReviewService(ReviewRepository reviews) {
+	private final RuleRepository rules;
+
+	private final SettingRepository settings;
+
+	private final AssessmentRepository assessments;
+
+	private final FindingRepository findings;
+
+	private final CorrectionRepository corrections;
+
+	private final CorrectionItemRepository correctionItems;
+
+	private final ResponseRepository responses;
+
+	private final EvidenceRepository evidence;
+
+	private final EvidenceReviewRepository evidenceReviews;
+
+	public ReviewService(ReviewRepository reviews, RuleRepository rules, SettingRepository settings,
+			AssessmentRepository assessments, FindingRepository findings, CorrectionRepository corrections,
+			CorrectionItemRepository correctionItems, ResponseRepository responses, EvidenceRepository evidence,
+			EvidenceReviewRepository evidenceReviews) {
 		this.reviews = reviews;
+		this.rules = rules;
+		this.settings = settings;
+		this.assessments = assessments;
+		this.findings = findings;
+		this.corrections = corrections;
+		this.correctionItems = correctionItems;
+		this.responses = responses;
+		this.evidence = evidence;
+		this.evidenceReviews = evidenceReviews;
 	}
 
 	/** Reviews of one officer with their counts. An empty client or null status matches all. */
@@ -32,6 +79,45 @@ public class ReviewService {
 		List<AssignedReview> found = reviews.findAssigned(officerId, StringUtils.hasText(clientRef) ? clientRef : null,
 				status);
 		return new ReviewListResponse(counts(found), found.stream().map(ReviewService::item).toList());
+	}
+
+	/**
+	 * Everything recorded for one review. Reads each kind of record once, whatever the number of rows.
+	 *
+	 * <p>
+	 * The statements share one snapshot. Otherwise a change between them could return new details with an old
+	 * revision. The commands keep READ COMMITTED, as migration V6 requires.
+	 */
+	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+	public ReviewDetailResponse detail(long officerId, long reviewId) {
+		Review review = reviews.findByIdAndOfficerId(reviewId, officerId).orElseThrow(RecordMissingException::new);
+		requireMatchingPolicy(review);
+		Run latestRun = assessments.findFirstByReviewIdOrderByRunNoDesc(reviewId)
+			.map(run -> ReviewDetailResponse.run(run, findings.findByAssessmentId(run.getId())))
+			.orElse(null);
+		Correction correction = corrections.findFirstByAssessmentReviewIdOrderByAssessmentRunNoDesc(reviewId)
+			.orElse(null);
+		Response response = correction == null ? null
+				: responses.findFirstByCorrectionIdOrderByVersionDesc(correction.getId()).orElse(null);
+		return ReviewDetailResponse.of(review, rules.findByPolicyId(review.getPolicy().getId()),
+				settings.findByReviewId(reviewId), latestRun,
+				correction == null ? null
+						: ReviewDetailResponse.request(correction,
+								correctionItems.findByCorrectionId(correction.getId()), response),
+				response == null ? List.of()
+						: ReviewDetailResponse.evidence(evidence.findByResponseId(response.getId()),
+								evidenceReviews.findByEvidenceResponseId(response.getId())));
+	}
+
+	/** The database checks this when a review is preloaded, but not if someone edits the source rows later. */
+	private static void requireMatchingPolicy(Review review) {
+		Assignment assignment = review.getAssignment();
+		Policy policy = review.getPolicy();
+		if (!assignment.getClientRef().equals(policy.getClientRef())
+				|| !assignment.getProjectRef().equals(policy.getProjectRef())) {
+			throw new IllegalStateException(
+					"The policy of review " + review.getId() + " is for another client or project");
+		}
 	}
 
 	/** Counts the rows already read, so the summary can never differ from the list. */

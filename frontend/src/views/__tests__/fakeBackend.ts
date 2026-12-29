@@ -57,6 +57,35 @@ export const REVIEWS: ReviewSummary[] = [
   },
 ]
 
+/** The answer of A05 for one of the reviews. Only the first one has an end date. */
+export function detailOf(item: ReviewSummary) {
+  const { reviewId, status, revision, passedCount, requiredCount, openGapCount, ...assignment } =
+    item
+  const confirmed = status !== 'REVIEW_REQUIREMENTS'
+  return {
+    reviewId,
+    status,
+    revision,
+    confirmed,
+    confirmedAt: confirmed ? '2026-11-16T15:30:00Z' : null,
+    assignment: {
+      ...assignment,
+      startDate: '2026-12-01',
+      endDate: reviewId === 11 ? '2027-03-31' : null,
+    },
+    policy: {
+      policyId: reviewId,
+      version: `AGR-${reviewId}`,
+      effectiveDate: '2026-11-01',
+      rules: ['USB', 'MAIL', 'LOCK', 'DISK', 'FIREWALL'].map((controlCode) => ({ controlCode })),
+    },
+    settings: [],
+    latestRun: passedCount === null ? null : { passedCount, requiredCount, openGapCount },
+    request: null,
+    evidence: [],
+  }
+}
+
 interface Request {
   method: string
   url: string
@@ -75,9 +104,13 @@ export class FakeBackend {
   overrideReviews: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
   /** Set to answer the next requests differently, by method. */
   override: Record<string, (config: InternalAxiosRequestConfig) => Promise<never>> = {}
+  /** Set to answer the next review details differently. */
+  overrideDetail: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
   private issued = 1
 
   constructor() {
+    // The router scrolls after navigating, which jsdom cannot do.
+    window.scrollTo = () => {}
     http.defaults.adapter = (config) => this.handle(config)
   }
 
@@ -140,6 +173,12 @@ export class FakeBackend {
     if (this.override[method]) return this.override[method](config)
     if (config.url !== '/api/v1/session') {
       if (!this.signedIn) return this.error(config, 401, 'AUTH', 'M01')
+      const id = config.url!.match(/^\/api\/v1\/reviews\/(\d+)$/)?.[1]
+      if (id) {
+        if (this.overrideDetail) return (await this.overrideDetail(config)) as never
+        const item = this.reviews.find((review) => review.reviewId === Number(id))
+        if (item) return this.answer(config, 200, detailOf(item))
+      }
       if (config.url !== '/api/v1/reviews') return this.error(config, 404, 'MISSING', 'M03')
       if (this.overrideReviews) return (await this.overrideReviews(config)) as never
       return this.answer(config, 200, this.list(config.params ?? {}))

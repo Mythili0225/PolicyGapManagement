@@ -1,4 +1,5 @@
 import type { ReviewFilters, ReviewList } from '@/types/review'
+import type { ReviewDetail } from '@/types/reviewDetail'
 
 import { http } from './http'
 
@@ -11,5 +12,12 @@ export async function fetchReviews({ clientRef, status }: ReviewFilters): Promis
   })
   if (!Array.isArray(data.items) || !data.counts)
     throw new Error('The response is not a review list')
+  return data
+}
+
+/** A05 */
+export async function fetchReview(reviewId: string): Promise<ReviewDetail> {
+  const { data } = await http.get<ReviewDetail>(`${REVIEWS_URL}/${reviewId}`)
+  if (!data.assignment || !data.policy) throw new Error('The response is not a review')
   return data
 }

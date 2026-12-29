@@ -54,7 +54,6 @@ const { t, locale } = useI18n()
               type="button"
               class="link"
               :aria-label="`${t('dashboard.open')}: ${review.clientRef} · ${review.deviceRef}`"
-              :aria-pressed="review.reviewId === selectedId"
               @click="$emit('open', review.reviewId)"
             >
               {{ t('dashboard.open') }} <span aria-hidden="true">→</span>

@@ -3,14 +3,24 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { http } from '@/services/http'
 import { useSessionStore } from '@/stores/session'
+import AssignmentView from '@/views/AssignmentView.vue'
 import DashboardView from '@/views/DashboardView.vue'
 import SignInView from '@/views/SignInView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
   routes: [
     { path: '/login', name: 'login', component: SignInView },
     { path: '/home', name: 'home', component: DashboardView, meta: { menu: true } },
+    // S03 shows the review in the address, so a reload or a saved link opens the same one.
+    {
+      path: '/projects/:reviewId',
+      name: 'projects',
+      component: AssignmentView,
+      props: true,
+      meta: { menu: true },
+    },
     // Connection check for developers. Not part of the production build.
     ...(import.meta.env.DEV
       ? [

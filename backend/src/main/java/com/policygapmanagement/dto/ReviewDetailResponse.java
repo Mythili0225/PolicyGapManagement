@@ -1,0 +1,154 @@
+package com.policygapmanagement.dto;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import com.policygapmanagement.common.ComparisonOperator;
+import com.policygapmanagement.common.ControlCode;
+import com.policygapmanagement.common.CorrectionStatus;
+import com.policygapmanagement.common.FindingOutcome;
+import com.policygapmanagement.common.LocalizedName;
+import com.policygapmanagement.common.ResponseDecision;
+import com.policygapmanagement.common.ReviewStatus;
+
+/**
+ * Output of A05. Every list of controls is in the order BR-01 to BR-05.
+ *
+ * @param confirmedAt null until the officer confirms the requirements
+ * @param settings device values recorded before the first run. Empty if none were recorded.
+ * @param latestRun null until the first completed assessment
+ * @param request the most recent correction request, or null. Its runId tells which run it belongs to.
+ * @param evidence reports of the latest response to that request
+ */
+public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revision, boolean confirmed,
+		Instant confirmedAt, Assignment assignment, Policy policy, List<Setting> settings, Run latestRun,
+		Request request, List<Evidence> evidence) {
+
+	/** The end date is null if none is set. */
+	public record Assignment(String clientRef, String projectRef, LocalizedName projectName, String employeeRef,
+			LocalizedName employeeName, String deviceRef, LocalDate startDate, LocalDate endDate) {
+
+		static Assignment of(com.policygapmanagement.entity.Assignment assignment) {
+			return new Assignment(assignment.getClientRef(), assignment.getProjectRef(), assignment.getProjectName(),
+					assignment.getEmployeeRef(), assignment.getEmployeeName(), assignment.getDeviceRef(),
+					assignment.getStartDate(), assignment.getEndDate());
+		}
+
+	}
+
+	public record Policy(Long policyId, String version, LocalDate effectiveDate, List<Rule> rules) {
+	}
+
+	public record Rule(ControlCode controlCode, String clause, ComparisonOperator operator, String targetValue,
+			String unit) {
+
+		static Rule of(com.policygapmanagement.entity.Rule rule) {
+			return new Rule(rule.getControlCode(), rule.getClause(), rule.getOperator(), rule.getTargetValue(),
+					rule.getUnit());
+		}
+
+	}
+
+	/** Values are null where a draft is incomplete. */
+	public record Setting(ControlCode controlCode, String observedValue, String source, Instant observedAt) {
+
+		static Setting of(com.policygapmanagement.entity.Setting setting) {
+			return new Setting(setting.getRule().getControlCode(), setting.getObservedValue(), setting.getSource(),
+					setting.getObservedAt());
+		}
+
+	}
+
+	public record Run(Long runId, int runNo, Instant assessedAt, int passedCount, int requiredCount,
+			List<Finding> findings) {
+	}
+
+	public record Finding(ControlCode controlCode, String effectiveValue, FindingOutcome outcome, String reason) {
+
+		static Finding of(com.policygapmanagement.entity.Finding finding) {
+			return new Finding(finding.getSetting().getRule().getControlCode(), finding.getEffectiveValue(),
+					finding.getOutcome(), finding.getReason());
+		}
+
+	}
+
+	/** The response is null while IT has not answered. */
+	public record Request(Long correctionId, Long runId, CorrectionStatus status, String ownerTeam, LocalDate dueDate,
+			String instructions, List<Item> items, Response response) {
+	}
+
+	public record Item(ControlCode controlCode, String requestedValue) {
+
+		static Item of(com.policygapmanagement.entity.CorrectionItem item) {
+			return new Item(item.getFinding().getSetting().getRule().getControlCode(), item.getRequestedValue());
+		}
+
+	}
+
+	public record Response(Long responseId, int version, Instant submittedAt, ResponseDecision decision,
+			String returnReason) {
+
+		static Response of(com.policygapmanagement.entity.Response response) {
+			return new Response(response.getId(), response.getVersion(), response.getSubmittedAt(),
+					response.getDecision(), response.getReturnReason());
+		}
+
+	}
+
+	/** Describes a report. Its storage location stays on the server. */
+	public record Evidence(Long evidenceId, ControlCode controlCode, String deviceRef, String tester, Instant testedAt,
+			String procedure, String observedValue, String result, Instant openedAt, Instant reviewedAt) {
+
+		private static Evidence of(com.policygapmanagement.entity.Evidence evidence,
+				com.policygapmanagement.entity.EvidenceReview mark) {
+			return new Evidence(evidence.getId(),
+					evidence.getItem().getFinding().getSetting().getRule().getControlCode(), evidence.getDeviceRef(),
+					evidence.getTester(), evidence.getTestedAt(), evidence.getProcedure(), evidence.getObservedValue(),
+					evidence.getResult(), mark == null ? null : mark.getOpenedAt(),
+					mark == null ? null : mark.getReviewedAt());
+		}
+
+	}
+
+	public static ReviewDetailResponse of(com.policygapmanagement.entity.Review review,
+			List<com.policygapmanagement.entity.Rule> rules, List<com.policygapmanagement.entity.Setting> settings,
+			Run latestRun, Request request, List<Evidence> evidence) {
+		var policy = review.getPolicy();
+		return new ReviewDetailResponse(review.getId(), review.getStatus(), review.getRevision(),
+				review.getConfirmedAt() != null, review.getConfirmedAt(), Assignment.of(review.getAssignment()),
+				new Policy(policy.getId(), policy.getVersion(), policy.getEffectiveDate(),
+						inOrder(rules, Rule::of, Rule::controlCode)),
+				inOrder(settings, Setting::of, Setting::controlCode), latestRun, request, evidence);
+	}
+
+	public static Run run(com.policygapmanagement.entity.Assessment run,
+			List<com.policygapmanagement.entity.Finding> findings) {
+		return new Run(run.getId(), run.getRunNo(), run.getAssessedAt(), run.getPassedCount(),
+				ControlCode.values().length, inOrder(findings, Finding::of, Finding::controlCode));
+	}
+
+	public static Request request(com.policygapmanagement.entity.Correction correction,
+			List<com.policygapmanagement.entity.CorrectionItem> items,
+			com.policygapmanagement.entity.Response response) {
+		return new Request(correction.getId(), correction.getAssessment().getId(), correction.getStatus(),
+				correction.getOwnerTeam(), correction.getDueDate(), correction.getInstructions(),
+				inOrder(items, Item::of, Item::controlCode), response == null ? null : Response.of(response));
+	}
+
+	public static List<Evidence> evidence(List<com.policygapmanagement.entity.Evidence> reports,
+			List<com.policygapmanagement.entity.EvidenceReview> marks) {
+		Map<Long, com.policygapmanagement.entity.EvidenceReview> byReport = marks.stream()
+			.collect(Collectors.toMap(com.policygapmanagement.entity.EvidenceReview::getId, Function.identity()));
+		return inOrder(reports, report -> Evidence.of(report, byReport.get(report.getId())), Evidence::controlCode);
+	}
+
+	private static <E, D> List<D> inOrder(List<E> entities, Function<E, D> convert, Function<D, ControlCode> control) {
+		return entities.stream().map(convert).sorted(Comparator.comparing(control)).toList();
+	}
+
+}
