@@ -38,9 +38,46 @@ export interface Run {
   findings: Finding[]
 }
 
+/** What the simulated IT response reports. LOCK_6 leaves the screen lock one minute above its limit. */
+export type Scenario = 'ALL_FIXED' | 'LOCK_6'
+
+/** One version of the IT response. */
+export interface ItResponse {
+  responseId: number
+  version: number
+  submittedAt: string
+  decision: 'PENDING' | 'ACCEPTED' | 'RETURNED'
+  returnReason: string | null
+}
+
+export interface CorrectionRequest {
+  correctionId: number
+  /** The run whose gaps it covers. */
+  runId: number
+  status: 'OPEN' | 'CLOSED'
+  ownerTeam: string
+  dueDate: string
+  instructions: string
+  items: { itemId: number; controlCode: ControlCode; requestedValue: string }[]
+  /** Every version, latest first. */
+  history: ItResponse[]
+  /** What can be simulated now. Empty if the request waits for no response or the demo is off. */
+  scenarios: Scenario[]
+}
+
+/** Describes a report of the latest response. The file itself stays on the server. */
+export interface Evidence {
+  evidenceId: number
+  controlCode: ControlCode
+  deviceRef: string
+  tester: string
+  testedAt: string
+  observedValue: string
+}
+
 /**
- * Response of GET /api/v1/reviews/{id} (A05), as far as the screens use it. It also has request and
- * evidence. Dates are YYYY-MM-DD, times are ISO 8601 in UTC.
+ * Response of GET /api/v1/reviews/{id} (A05), as far as the screens use it. Dates are YYYY-MM-DD, times are
+ * ISO 8601 in UTC.
  */
 export interface ReviewDetail {
   reviewId: number
@@ -70,6 +107,9 @@ export interface ReviewDetail {
   settings: Setting[]
   /** Null until the first completed assessment. */
   latestRun: Run | null
+  /** The most recent request. It can belong to an earlier run. */
+  request: CorrectionRequest | null
+  evidence: Evidence[]
 }
 
 /** Response of PUT /api/v1/reviews/{id}/policy (A06). */
@@ -90,6 +130,20 @@ export interface RequirementsInput {
 /** Response of POST /api/v1/reviews/{id}/runs (A07). Without a runId, it is a draft. */
 export type AssessmentAnswer = Pick<ReviewDetail, 'reviewId' | 'status' | 'revision' | 'settings'> &
   (Run | { runId?: undefined })
+
+/** Response of POST /api/v1/reviews/{id}/corrections (A08). */
+export type CorrectionAnswer = Pick<ReviewDetail, 'reviewId' | 'status' | 'revision'> & {
+  request: CorrectionRequest
+}
+
+/** What the officer enters on S06. The due date is YYYY-MM-DD. */
+export interface CorrectionInput {
+  dueDate: string
+  instructions: string
+}
+
+/** Response of POST /api/v1/corrections/{id}/simulate (A09). */
+export type SimulationAnswer = CorrectionAnswer & Pick<ReviewDetail, 'evidence'>
 
 /** What the officer enters on S05. The time is in JST, as a date and time field gives it. */
 export interface AssessmentInput {

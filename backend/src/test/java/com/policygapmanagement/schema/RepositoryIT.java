@@ -212,7 +212,7 @@ class RepositoryIT extends PersistenceTestSupport {
 	}
 
 	private Response latest(Correction correction) {
-		return responses.findFirstByCorrectionIdOrderByVersionDesc(correction.getId()).orElseThrow();
+		return responses.findByCorrectionIdOrderByVersionDesc(correction.getId()).getFirst();
 	}
 
 	@Test

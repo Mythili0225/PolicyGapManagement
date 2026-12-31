@@ -272,7 +272,7 @@ class PersistenceRulesIT extends PersistenceTestSupport {
 	}
 
 	private Response latest(Response response) {
-		return responses.findFirstByCorrectionIdOrderByVersionDesc(response.getCorrection().getId()).orElseThrow();
+		return responses.findByCorrectionIdOrderByVersionDesc(response.getCorrection().getId()).getFirst();
 	}
 
 	private Rule lockRule() {

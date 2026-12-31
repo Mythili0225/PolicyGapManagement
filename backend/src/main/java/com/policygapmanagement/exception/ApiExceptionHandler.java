@@ -65,6 +65,18 @@ public class ApiExceptionHandler {
 	}
 
 	@ExceptionHandler
+	ResponseEntity<ErrorResponse> evidenceRejected(EvidenceRejectedException ex, HttpServletRequest request) {
+		log.warn("Evidence rejected: {}", ex.getMessage());
+		return errors.response(ErrorCode.EVIDENCE, request);
+	}
+
+	@ExceptionHandler
+	ResponseEntity<ErrorResponse> storageUnavailable(StorageUnavailableException ex, HttpServletRequest request) {
+		log.error("Evidence storage failed", ex);
+		return errors.response(ErrorCode.STORAGE, request);
+	}
+
+	@ExceptionHandler
 	ResponseEntity<ErrorResponse> wrongState(ReviewStateException ex, HttpServletRequest request) {
 		return errors.response(ErrorCode.STATE, request);
 	}

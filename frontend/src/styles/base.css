@@ -86,7 +86,8 @@ button.link {
 }
 
 input,
-select {
+select,
+textarea {
   padding: 10px 15px;
   border: 1px solid #a8bbbf;
   border-radius: 8px;
@@ -95,7 +96,8 @@ select {
   font: inherit;
 }
 
-input {
+input,
+textarea {
   width: 100%;
 }
 
@@ -104,11 +106,13 @@ select {
 }
 
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: 3px solid var(--focus);
 }
 
-input[aria-invalid='true'] {
+input[aria-invalid='true'],
+textarea[aria-invalid='true'] {
   border-color: var(--bad-text);
 }
 

@@ -30,14 +30,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.policygapmanagement.Browser;
 import com.policygapmanagement.TemporaryDatabase;
+import com.policygapmanagement.TemporaryStorage;
 import com.policygapmanagement.schema.SchemaFixture.Seed;
 
 import static com.policygapmanagement.Browser.json;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Calls the review APIs over HTTP. The classes share one application and one temporary database, which every
- * test starts by emptying. Testcontainers removes it when the tests end.
+ * Calls the review APIs over HTTP. The classes share one temporary database, which every test starts by emptying,
+ * and one temporary evidence storage. Testcontainers removes both when the tests end.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
 		properties = "spring.jpa.properties.hibernate.generate_statistics=true")
@@ -50,6 +51,8 @@ abstract class ReviewApiTestSupport {
 			"approval", "audit_event");
 
 	private static TemporaryDatabase database;
+
+	private static TemporaryStorage storage;
 
 	@Autowired
 	private ServletWebServerApplicationContext server;
@@ -69,6 +72,7 @@ abstract class ReviewApiTestSupport {
 	private static synchronized void createDatabase() throws Exception {
 		if (database == null) {
 			database = new TemporaryDatabase();
+			storage = new TemporaryStorage();
 		}
 	}
 
@@ -80,6 +84,8 @@ abstract class ReviewApiTestSupport {
 		registry.add("DB_APP_PASSWORD", () -> database.appPassword);
 		registry.add("DB_MIGRATION_USERNAME", () -> "policygap_migrator");
 		registry.add("DB_MIGRATION_PASSWORD", () -> database.migrationPassword);
+		registry.add("EVIDENCE_STORAGE_CONNECTION_STRING", () -> storage.connectionString);
+		registry.add("policygap.simulated-it.enabled", () -> true);
 	}
 
 	@BeforeEach
@@ -128,6 +134,11 @@ abstract class ReviewApiTestSupport {
 		long run = firstRun(seed, SchemaFixture.COMPLIANT);
 		SchemaFixture.approve(owner, seed, run);
 		owner.update("update review set status = 'APPROVED' where review_id = ?", seed.review());
+	}
+
+	/** The report files, by their private names. */
+	static Map<String, byte[]> files() {
+		return storage.files();
 	}
 
 	/** Every row, including the ID of the transaction that wrote it. */

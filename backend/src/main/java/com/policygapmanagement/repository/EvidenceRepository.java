@@ -1,5 +1,6 @@
 package com.policygapmanagement.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,6 +16,8 @@ public interface EvidenceRepository extends Repository<Evidence, Long> {
 
 	/** Empty if the report belongs to another officer's review. */
 	Optional<Evidence> findByIdAndResponseCorrectionAssessmentReviewOfficerId(Long id, Long officerId);
+
+	List<Evidence> findByBlobKeyIn(Collection<String> blobKeys);
 
 	@EntityGraph(attributePaths = "item.finding.setting.rule")
 	List<Evidence> findByResponseId(Long responseId);

@@ -16,6 +16,7 @@ import com.policygapmanagement.common.FindingOutcome;
 import com.policygapmanagement.common.LocalizedName;
 import com.policygapmanagement.common.ResponseDecision;
 import com.policygapmanagement.common.ReviewStatus;
+import com.policygapmanagement.common.SimulationScenario;
 
 /**
  * Output of A05. Every list of controls is in the order BR-01 to BR-05.
@@ -80,15 +81,21 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 
 	}
 
-	/** The response is null while IT has not answered. */
+	/**
+	 * @param response the latest response, or null while IT has not answered
+	 * @param history every response to this request, latest first
+	 * @param scenarios what A09 can simulate now. Empty if the request waits for no response or the demo is off.
+	 */
 	public record Request(Long correctionId, Long runId, CorrectionStatus status, String ownerTeam, LocalDate dueDate,
-			String instructions, List<Item> items, Response response) {
+			String instructions, List<Item> items, Response response, List<Response> history,
+			List<SimulationScenario> scenarios) {
 	}
 
-	public record Item(ControlCode controlCode, String requestedValue) {
+	public record Item(Long itemId, ControlCode controlCode, String requestedValue) {
 
 		static Item of(com.policygapmanagement.entity.CorrectionItem item) {
-			return new Item(item.getFinding().getSetting().getRule().getControlCode(), item.getRequestedValue());
+			return new Item(item.getId(), item.getFinding().getSetting().getRule().getControlCode(),
+					item.getRequestedValue());
 		}
 
 	}
@@ -146,12 +153,15 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 				ControlCode.values().length, findings(findings));
 	}
 
+	/** @param responses every response to the request, latest first */
 	public static Request request(com.policygapmanagement.entity.Correction correction,
 			List<com.policygapmanagement.entity.CorrectionItem> items,
-			com.policygapmanagement.entity.Response response) {
+			List<com.policygapmanagement.entity.Response> responses, List<SimulationScenario> scenarios) {
+		List<Response> history = responses.stream().map(Response::of).toList();
 		return new Request(correction.getId(), correction.getAssessment().getId(), correction.getStatus(),
 				correction.getOwnerTeam(), correction.getDueDate(), correction.getInstructions(),
-				inOrder(items, Item::of, Item::controlCode), response == null ? null : Response.of(response));
+				inOrder(items, Item::of, Item::controlCode), history.isEmpty() ? null : history.getFirst(), history,
+				scenarios);
 	}
 
 	public static List<Evidence> evidence(List<com.policygapmanagement.entity.Evidence> reports,

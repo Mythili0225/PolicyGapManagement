@@ -38,7 +38,19 @@ server:
         same-site: strict
         secure: true
 
+policygap:
+  simulated-it:
+    # Demo flag. Lets the officer create simulated IT responses (A09).
+    enabled: false
+  evidence:
+    # Azure Blob Storage. Without it, no report can be stored.
+    connection-string: ${EVIDENCE_STORAGE_CONNECTION_STRING:}
+    container: evidence
+
 logging:
+  level:
+    # Warns about an unused table of the report font each time it is read.
+    org.apache.fontbox.ttf.CmapSubtable: error
   pattern:
     # The same ID is returned with an API error.
     correlation: "[%X{traceId:-}] "
@@ -66,3 +78,10 @@ server:
     session:
       cookie:
         secure: false
+
+policygap:
+  simulated-it:
+    enabled: true
+  evidence:
+    # Azurite from docker/compose.yaml on its default port, with its published development account.
+    connection-string: ${EVIDENCE_STORAGE_CONNECTION_STRING:UseDevelopmentStorage=true}

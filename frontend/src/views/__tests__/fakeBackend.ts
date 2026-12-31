@@ -2,7 +2,14 @@ import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios
 
 import { http } from '@/services/http'
 import type { ReviewList, ReviewSummary } from '@/types/review'
-import type { Finding, ReviewDetail, Rule, Setting } from '@/types/reviewDetail'
+import type {
+  CorrectionRequest,
+  Evidence,
+  Finding,
+  ReviewDetail,
+  Rule,
+  Setting,
+} from '@/types/reviewDetail'
 
 export const officer = {
   officerId: 7,
@@ -151,6 +158,11 @@ export class FakeBackend {
   overrideAgreement: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
   /** Set to answer the next assessments differently. */
   overrideAssessment: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  /** Set to answer the next correction requests or simulations differently. */
+  overrideCorrection: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  overrideSimulation: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  /** Correction requests and the reports of their latest response, by review. */
+  corrections = new Map<number, { request: CorrectionRequest; evidence: Evidence[] }>()
   /** Results of assessments and drafts, by review. */
   recorded = new Map<number, Pick<ReviewDetail, 'settings' | 'latestRun'>>()
   /** Reviews whose agreement another review has confirmed. */
@@ -229,7 +241,96 @@ export class FakeBackend {
     return {
       ...detailOf(item, this.rules.get(item.reviewId), this.frozen.includes(item.reviewId)),
       ...this.recorded.get(item.reviewId),
+      ...this.corrections.get(item.reviewId),
     }
+  }
+
+  private save(review: ReviewSummary, status: ReviewSummary['status']) {
+    const saved = { ...review, status, revision: review.revision + 1 }
+    this.reviews = this.reviews.map((entry) => (entry === review ? saved : entry))
+    return { reviewId: saved.reviewId, status, revision: saved.revision }
+  }
+
+  /** Finds the gaps itself, like the real backend. Its input checks are left to its own tests. */
+  private async correct(
+    config: InternalAxiosRequestConfig,
+    review: ReviewSummary,
+    body: { runId: number; ownerTeam: string; dueDate: string; instructions: string },
+    token: string | undefined,
+    ifMatch: string | undefined,
+  ) {
+    if (token !== this.token) return this.error(config, 403, 'DENIED', 'M02')
+    if (this.overrideCorrection) return (await this.overrideCorrection(config)) as never
+    if (ifMatch !== `"${review.revision}"`) return this.error(config, 409, 'STALE', 'M09')
+    const { policy, latestRun } = this.detail(review)
+    const items = latestRun!.findings
+      .filter((finding) => finding.outcome === 'GAP')
+      .map(({ controlCode }, index) => ({
+        itemId: index + 1,
+        controlCode,
+        requestedValue: policy.rules.find((rule) => rule.controlCode === controlCode)!.targetValue,
+      }))
+    const request: CorrectionRequest = {
+      correctionId: 80,
+      ...body,
+      status: 'OPEN',
+      items,
+      history: [],
+      scenarios: items.some((item) => item.controlCode === 'LOCK')
+        ? ['ALL_FIXED', 'LOCK_6']
+        : ['ALL_FIXED'],
+    }
+    this.corrections.set(review.reviewId, { request, evidence: [] })
+    return this.answer(config, 201, {
+      ...this.save(review, 'IN_PROGRESS'),
+      correctionId: 80,
+      request,
+    })
+  }
+
+  private async simulate(
+    config: InternalAxiosRequestConfig,
+    correctionId: number,
+    scenario: string,
+    token: string | undefined,
+    ifMatch: string | undefined,
+  ) {
+    if (token !== this.token) return this.error(config, 403, 'DENIED', 'M02')
+    if (this.overrideSimulation) return (await this.overrideSimulation(config)) as never
+    const [reviewId, { request }] = [...this.corrections].find(
+      ([, entry]) => entry.request.correctionId === correctionId,
+    )!
+    const review = this.reviews.find((entry) => entry.reviewId === reviewId)!
+    if (ifMatch !== `"${review.revision}"`) return this.error(config, 409, 'STALE', 'M09')
+    const version = request.history.length + 1
+    const evidence = request.items.map(({ controlCode, requestedValue }, index): Evidence => ({
+      evidenceId: 200 + version * 10 + index,
+      controlCode,
+      deviceRef: review.deviceRef,
+      tester: 'Test IT (simulated)',
+      testedAt: '2026-12-30T03:00:00Z',
+      observedValue:
+        scenario === 'LOCK_6' && controlCode === 'LOCK'
+          ? String(Number(requestedValue) + 1)
+          : requestedValue,
+    }))
+    const response = {
+      responseId: 90 + version,
+      version,
+      submittedAt: '2026-12-30T03:00:00Z',
+      decision: 'PENDING' as const,
+      returnReason: null,
+    }
+    const answered = { ...request, history: [response, ...request.history], scenarios: [] }
+    this.corrections.set(reviewId, { request: answered, evidence })
+    return this.answer(config, 201, {
+      ...this.save(review, 'REVIEW_EVIDENCE'),
+      responseId: response.responseId,
+      version,
+      evidenceIds: evidence.map((report) => report.evidenceId),
+      request: answered,
+      evidence,
+    })
   }
 
   /** Compares like the real backend. Its input checks are left to its own tests. */
@@ -325,10 +426,15 @@ export class FakeBackend {
     if (config.url !== '/api/v1/session') {
       if (!this.signedIn) return this.error(config, 401, 'AUTH', 'M01')
       const [, target, part] =
-        config.url!.match(/^\/api\/v1\/reviews\/(\d+)\/(policy|agreement|runs)$/) ?? []
+        config.url!.match(/^\/api\/v1\/reviews\/(\d+)\/(policy|agreement|runs|corrections)$/) ?? []
       const review = this.reviews.find((entry) => entry.reviewId === Number(target))
       if (review && part === 'policy') return this.confirm(config, review, body, token, ifMatch)
       if (review && part === 'runs') return this.assess(config, review, body, token, ifMatch)
+      if (review && part === 'corrections')
+        return this.correct(config, review, body, token, ifMatch)
+      const correction = config.url!.match(/^\/api\/v1\/corrections\/(\d+)\/simulate$/)?.[1]
+      if (correction)
+        return this.simulate(config, Number(correction), body.scenario, token, ifMatch)
       if (review && part === 'agreement') {
         if (this.overrideAgreement) return (await this.overrideAgreement(config)) as never
         return this.answer(config, 200, new Blob(['%PDF'], { type: 'application/pdf' }))

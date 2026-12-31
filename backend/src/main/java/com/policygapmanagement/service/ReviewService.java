@@ -9,14 +9,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import com.policygapmanagement.common.ControlCode;
+import com.policygapmanagement.common.CorrectionStatus;
 import com.policygapmanagement.common.ReviewStatus;
 import com.policygapmanagement.dto.ReviewDetailResponse;
+import com.policygapmanagement.dto.ReviewDetailResponse.Request;
 import com.policygapmanagement.dto.ReviewDetailResponse.Run;
 import com.policygapmanagement.dto.ReviewListResponse;
 import com.policygapmanagement.dto.ReviewListResponse.Counts;
 import com.policygapmanagement.dto.ReviewListResponse.Item;
 import com.policygapmanagement.entity.Assignment;
 import com.policygapmanagement.entity.Correction;
+import com.policygapmanagement.entity.CorrectionItem;
 import com.policygapmanagement.entity.Policy;
 import com.policygapmanagement.entity.Response;
 import com.policygapmanagement.entity.Review;
@@ -57,10 +60,12 @@ public class ReviewService {
 
 	private final EvidenceReviewRepository evidenceReviews;
 
+	private final SimulatedIt it;
+
 	public ReviewService(ReviewRepository reviews, RuleRepository rules, SettingRepository settings,
 			AssessmentRepository assessments, FindingRepository findings, CorrectionRepository corrections,
 			CorrectionItemRepository correctionItems, ResponseRepository responses, EvidenceRepository evidence,
-			EvidenceReviewRepository evidenceReviews) {
+			EvidenceReviewRepository evidenceReviews, SimulatedIt it) {
 		this.reviews = reviews;
 		this.rules = rules;
 		this.settings = settings;
@@ -71,6 +76,7 @@ public class ReviewService {
 		this.responses = responses;
 		this.evidence = evidence;
 		this.evidenceReviews = evidenceReviews;
+		this.it = it;
 	}
 
 	/** Reviews of one officer with their counts. An empty client or null status matches all. */
@@ -97,20 +103,27 @@ public class ReviewService {
 			.orElse(null);
 		Correction correction = corrections.findFirstByAssessmentReviewIdOrderByAssessmentRunNoDesc(reviewId)
 			.orElse(null);
-		Response response = correction == null ? null
-				: responses.findFirstByCorrectionIdOrderByVersionDesc(correction.getId()).orElse(null);
+		List<Response> history = correction == null ? List.of()
+				: responses.findByCorrectionIdOrderByVersionDesc(correction.getId());
 		Policy policy = review.getPolicy();
 		boolean frozen = review.getConfirmedAt() != null
 				|| reviews.findFrozen(policy.getId());
 		return ReviewDetailResponse.of(review,
 				ReviewDetailResponse.policy(policy, rules.findByPolicyId(policy.getId()), frozen),
 				settings.findByReviewId(reviewId), latestRun,
-				correction == null ? null
-						: ReviewDetailResponse.request(correction,
-								correctionItems.findByCorrectionId(correction.getId()), response),
-				response == null ? List.of()
-						: ReviewDetailResponse.evidence(evidence.findByResponseId(response.getId()),
-								evidenceReviews.findByEvidenceResponseId(response.getId())));
+				correction == null ? null : request(review, correction, history),
+				history.isEmpty() ? List.of()
+						: ReviewDetailResponse.evidence(evidence.findByResponseId(history.getFirst().getId()),
+								evidenceReviews.findByEvidenceResponseId(history.getFirst().getId())));
+	}
+
+	private Request request(Review review, Correction correction, List<Response> history) {
+		List<CorrectionItem> requested = correctionItems.findByCorrectionId(correction.getId());
+		boolean waiting = review.getStatus() == ReviewStatus.IN_PROGRESS
+				&& correction.getStatus() == CorrectionStatus.OPEN;
+		return ReviewDetailResponse.request(correction, requested, history, waiting ? it.scenarios(requested.stream()
+			.map(item -> item.getFinding().getSetting().getRule().getControlCode())
+			.toList()) : List.of());
 	}
 
 	/** The database checks this when a review is preloaded, but not if someone edits the source rows later. */

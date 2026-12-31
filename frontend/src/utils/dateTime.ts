@@ -21,6 +21,11 @@ export function fromJstInput(value: string): string {
   return `${value}:00+09:00`
 }
 
+/** The current date in Japan, as the value of a date field. */
+export function todayInJapan(): string {
+  return toJstInput(new Date().toISOString()).slice(0, 10)
+}
+
 /** A calendar date such as 2027-01-12. It has no time zone, so it is never converted. */
 export function formatDate(date: string): string {
   return date.replaceAll('-', '/')

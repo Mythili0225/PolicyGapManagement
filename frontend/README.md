@@ -1,6 +1,6 @@
 # PolicyGapManagement frontend
 
-Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03), confirm its security requirements (S04) and assess the device (S05). The other business screens are not built yet.
+Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03), confirm its security requirements (S04), assess the device (S05) and request corrections (S06). The other business screens are not built yet.
 
 Run every command in Windows PowerShell from the `frontend` folder. You need Node.js 26 (or 24.15 and later).
 
@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts`, `requirements.spec.ts` and `device.spec.ts` cover S02 to S05 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
+`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts`, `requirements.spec.ts`, `device.spec.ts` and `gaps.spec.ts` cover S02 to S06 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
 
 `npm run build` also runs the type check and writes to `dist`. `npm run lint:fix` and `npm run format` correct files in place. `npm run test:watch` reruns tests as you edit.
 
@@ -58,6 +58,7 @@ http://localhost:5173/setup shows whether the backend can be reached. It exists 
 | `/projects/:reviewId`     | S03 Clients and projects  | Signed-in officers |
 | `/requirements/:reviewId` | S04 Security requirements | Signed-in officers |
 | `/devices/:reviewId`      | S05 Device assessment     | Signed-in officers |
+| `/gaps/:reviewId`         | S06 Gaps and corrections  | Signed-in officers |
 | Anything else             | Leads to `/home`          |                    |
 
 | File                   | Task                                                       |
@@ -116,7 +117,7 @@ Shows the reviews and counts from `GET /api/v1/reviews` (A04, see [backend/READM
 
 **Adding a screen**
 
-Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S06, add a route named `gaps` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry, the next action and the button on S05 then work without further changes.
+Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S08, add a route named `approval` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry, the next action and the buttons on S05 and S06 then work without further changes.
 
 **Known limits**
 
@@ -190,7 +191,31 @@ The officer enters the settings IT reported, with their source and time, and sen
 **Known limits**
 
 - Leaving the screen or reloading the page discards input that was not saved.
-- The next step is unavailable until S06 and S08 exist.
+- The next step is unavailable until S08 exists, if all five checks passed.
+
+## Gaps and corrections
+
+The officer sends all gaps of the latest assessment to the IT team in one request (A08). For the demo, the officer can then create the IT response as well (A09). See [backend/README.md](../backend/README.md#request-corrections-a08). The backend finds the gaps itself. The browser sends only the due date and instructions.
+
+| File                               | Task                                                        |
+| ---------------------------------- | ----------------------------------------------------------- |
+| `views/GapView.vue`                | The screen, its gaps, reports and the confirmation          |
+| `components/CorrectionForm.vue`    | Due date and instructions                                   |
+| `components/CorrectionDetails.vue` | The registered request and every version of the IT response |
+| `components/SimulationPanel.vue`   | The demo, set apart with a dashed border and its own label  |
+| `components/DataTable.vue`         | Frame of the read-only tables                               |
+| `utils/controlValue.ts`            | Values and requirements in the current language             |
+
+- The due date is today or later in Japan. The instructions have 1 to 1000 characters.
+- The request needs a confirmation, because it cannot be changed afterwards. No email or notification is sent.
+- The demo offers only the scenarios that A05 lists in `request.scenarios`. Without any, it is hidden.
+- After a response, the gaps stay open. Only accepted evidence and a new assessment (S07) can close them.
+
+**Known limits**
+
+- "Verify evidence" is unavailable until S07 exists. S07 will be a dialog on this screen, so the reports cannot be opened yet.
+- Only the latest request is shown, with all its responses and the reports of the latest one.
+- Leaving the screen or reloading the page discards input that was not saved.
 
 ## Languages
 

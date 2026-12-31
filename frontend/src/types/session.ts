@@ -31,7 +31,8 @@ export interface SignInResponse {
 }
 
 /** M12 comes from the browser: a write may or may not have been saved. */
-export type MessageKey = 'M01' | 'M02' | 'M03' | 'M04' | 'M06' | 'M08' | 'M09' | 'M11' | 'M12'
+export type MessageKey =
+  'M01' | 'M02' | 'M03' | 'M04' | 'M06' | 'M07' | 'M08' | 'M09' | 'M10' | 'M11' | 'M12'
 
 /** Why a request failed: a message key from the backend, or a problem reaching it. */
 export interface ApiFailure {

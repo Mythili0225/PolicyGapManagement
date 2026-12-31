@@ -4,7 +4,7 @@ import type { ApiFailure } from '@/types/session'
 
 import { toRequestFailure } from './requestFailure'
 
-const MESSAGE_KEYS = ['M01', 'M02', 'M03', 'M04', 'M06', 'M08', 'M09', 'M11'] as const
+const MESSAGE_KEYS = ['M01', 'M02', 'M03', 'M04', 'M06', 'M07', 'M08', 'M09', 'M10', 'M11'] as const
 
 /** Keeps only what the officer may see. The error itself can contain the password that was sent. */
 export function toApiFailure(error: unknown): ApiFailure {

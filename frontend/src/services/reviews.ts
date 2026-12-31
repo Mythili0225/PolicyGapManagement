@@ -4,9 +4,13 @@ import type { ReviewFilters, ReviewList } from '@/types/review'
 import type {
   AssessmentAnswer,
   AssessmentInput,
+  CorrectionAnswer,
+  CorrectionInput,
   PolicyConfirmation,
   RequirementsInput,
   ReviewDetail,
+  Scenario,
+  SimulationAnswer,
 } from '@/types/reviewDetail'
 import { fromJstInput } from '@/utils/dateTime'
 
@@ -73,6 +77,37 @@ export async function assessDevice(
   })
   if (!Array.isArray(data.settings) || (data.runId !== undefined && !Array.isArray(data.findings)))
     throw new Error('The response is not an assessment')
+  return data
+}
+
+/** A08. The backend finds the gaps of the run itself. Only the IT team corrects devices. */
+export async function requestCorrection(
+  token: string,
+  { reviewId, revision, latestRun }: ReviewDetail,
+  { dueDate, instructions }: CorrectionInput,
+): Promise<CorrectionAnswer> {
+  const { data } = await http.post<CorrectionAnswer>(
+    `${REVIEWS_URL}/${reviewId}/corrections`,
+    { runId: latestRun?.runId, ownerTeam: 'IT', dueDate, instructions },
+    { headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` } },
+  )
+  if (!data.request) throw new Error('The response is not a correction request')
+  return data
+}
+
+/** A09. The backend also writes and stores the reports, which can take longer than other calls. */
+export async function simulateResponse(
+  token: string,
+  { revision, request }: ReviewDetail,
+  scenario: Scenario,
+): Promise<SimulationAnswer> {
+  const { data } = await http.post<SimulationAnswer>(
+    `/api/v1/corrections/${request?.correctionId}/simulate`,
+    { scenario },
+    { headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` }, timeout: 30_000 },
+  )
+  if (!data.request || !Array.isArray(data.evidence))
+    throw new Error('The response is not an IT response')
   return data
 }
 

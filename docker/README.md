@@ -68,4 +68,5 @@ Adding `-v` to `down` permanently deletes the database and all stored blobs.
 - PostgreSQL reads the database name, user and password only when its volume is first created. Editing `docker/.env` later does not change the existing database password.
 - The services restart with Docker Desktop unless you stopped them.
 - `docker compose config` prints the password. Add `--quiet` to validate without showing it.
+- The backend stores simulated test reports in the private container `evidence` and creates it when needed. See [backend/README.md](../backend/README.md#simulate-the-it-response-a09).
 - Azurite uses Microsoft's published development account, `devstoreaccount1`. It is not a secret, so never store real data here.

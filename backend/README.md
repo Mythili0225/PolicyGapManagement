@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06), open its agreement and assess the device (A07). The other review APIs are not built yet.
+Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06), open its agreement, assess the device (A07), request corrections (A08) and simulate the IT response (A09). The other review APIs are not built yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -47,13 +47,14 @@ curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8081/api/v1/reviews
 
 ## Credentials
 
-`application.yml` reads these environment variables and has no defaults, so startup fails if one is missing:
+`application.yml` reads these environment variables. The `DB_` variables have no defaults, so startup fails if one is missing:
 
 | Variable | Purpose |
 | --- | --- |
 | `DB_URL` | JDBC address |
 | `DB_APP_USERNAME`, `DB_APP_PASSWORD` | Runtime account |
 | `DB_MIGRATION_USERNAME`, `DB_MIGRATION_PASSWORD` | Flyway account |
+| `EVIDENCE_STORAGE_CONNECTION_STRING` | Optional. Azure Blob Storage for the test reports. Without it, A09 answers 503. The `local` profile uses Azurite |
 
 With the `local` profile, `application-local.yml` loads them from `backend/.env`. Real environment variables take precedence over that file. Other environments must set the variables themselves.
 
@@ -225,10 +226,12 @@ DELETE /api/v1/session      X-CSRF-TOKEN: <token 2>
 | 401 `AUTH` | M01 | Sign-in failed, not signed in, or the session expired |
 | 403 `DENIED` | M02 | CSRF token missing or wrong, or the role is not allowed |
 | 404 `MISSING` | M03 | No such endpoint, or no such review for this officer |
+| 409 `EVIDENCE` | M07 | A test report is incomplete or for another device |
 | 409 `STATE` | M08 | The status of the review does not allow this action |
 | 409 `STALE` | M09 | The review has changed since it was read. `revision` holds the current one, if known |
 | 422 `POLICY` | M04 | The requirements are incomplete or invalid. `fields` names each problem |
-| 422 `REQUEST` | M06 | The body is not valid JSON, or a value is invalid. A07 names rejected values in `fields` |
+| 422 `REQUEST` | M06 | The body is not valid JSON, or a value is invalid. A07 to A09 name rejected values in `fields` |
+| 503 `STORAGE` | M10 | The evidence storage does not answer |
 | 500 `SAVE` | M11 | Unexpected failure |
 
 A failed sign-in never says why. A wrong password, an unknown or inactive account and empty fields all give the same 401. The `traceId` also appears on the log lines of that request.
@@ -429,7 +432,7 @@ These parts are filled as the review progresses:
 | --- | --- | --- |
 | `settings` | `controlCode`, `observedValue`, `source`, `observedAt`, `verified`. Values are `null` where a draft is incomplete | Settings are recorded |
 | `latestRun` | `runId`, `runNo`, `assessedAt`, `passedCount`, `requiredCount`, and `findings` with `controlCode`, `effectiveValue`, `outcome`, `reason` | The first completed assessment |
-| `request` | `correctionId`, `runId`, `status`, `ownerTeam`, `dueDate`, `instructions`, `items`, and the latest `response` with its version, decision and return reason | A correction is requested |
+| `request` | `correctionId`, `runId`, `status`, `ownerTeam`, `dueDate`, `instructions`, `items` with `itemId`, `controlCode` and `requestedValue`, the latest `response` with its version, decision and return reason, every response in `history`, latest first, and `scenarios`, which A09 can simulate now | A correction is requested |
 | `evidence` | Reports of that response, with `openedAt` and `reviewedAt` | IT responds |
 
 - `policy.frozen` is `true` once any review has confirmed this agreement version. Its rules can then no longer change.
@@ -460,7 +463,7 @@ These parts are filled as the review progresses:
 
 **Limits**
 
-- Only the latest run, request and response are returned. Earlier ones stay in the database.
+- Only the latest run and request are returned, and the reports of the latest response. Earlier ones stay in the database.
 - Tomcat rejects malformed addresses, such as an ID containing `%00`, with its own 400 page instead of a JSON error.
 
 ## Confirm requirements (A06)
@@ -634,6 +637,99 @@ The settings are written before the findings, because the database refuses chang
 
 `AssessmentIT` uses its own temporary database, never the local records. It assesses Client B with `client-b-observations.json`.
 
+## Request corrections (A08)
+
+`POST /api/v1/reviews/{id}/corrections` asks the IT team to correct every gap of the latest assessment. No email or notification is sent.
+
+```text
+POST /api/v1/reviews/2/corrections
+If-Match: "2"
+X-CSRF-TOKEN: <token from A01 or A02>
+```
+
+```json
+{ "runId": 71, "ownerTeam": "IT", "dueDate": "2027-01-15", "instructions": "Correct USB, email and screen lock." }
+```
+
+The answer is 201 with `reviewId`, `status` (`IN_PROGRESS`), the new `revision`, `correctionId`, and `request` in the same form as in A05. Its `items` are the failed controls. The server reads them from the findings and takes each requested value from the agreement. Gaps sent by the browser are ignored.
+
+**Checks, in this order**
+
+| Check | If it fails |
+| --- | --- |
+| The review belongs to the officer | 404 `MISSING` |
+| `If-Match` is the current revision, in quotes | 409 `STALE` |
+| The status is `GAPS_FOUND`, the latest run has gaps, and it has no request yet | 409 `STATE` |
+| The input follows the rules below | 422 `REQUEST` |
+
+| Input | Rule |
+| --- | --- |
+| `runId` | The latest run |
+| `ownerTeam` | `IT` |
+| `dueDate` | `YYYY-MM-DD`, today or later in Japan |
+| `instructions` | 1 to 1000 characters without surrounding spaces. Line breaks are allowed, other control characters are not |
+
+The request, its items, the status and one `CORRECTION_CREATED` event are saved in one transaction. The revision increases by one.
+
+## Simulate the IT response (A09)
+
+`POST /api/v1/corrections/{id}/simulate` stands in for the IT administrator, who has no login. It makes up one test report for each requested correction. It never checks or changes a device.
+
+```text
+POST /api/v1/corrections/80/simulate
+If-Match: "3"
+X-CSRF-TOKEN: <token from A01 or A02>
+
+{ "scenario": "ALL_FIXED" }
+```
+
+| Scenario | Reported values |
+| --- | --- |
+| `ALL_FIXED` | Every requested value |
+| `LOCK_6` | The same, but the screen lock is one minute above its limit. For Client B, that is six minutes. Only available if the lock was requested |
+
+The answer is 201 with `reviewId`, `status` (`REVIEW_EVIDENCE`), the new `revision`, `responseId`, `version`, `evidenceIds`, and `request` and `evidence` in the same form as in A05. Nothing is accepted, assessed again or approved.
+
+**Checks, in this order**
+
+| Check | If it fails |
+| --- | --- |
+| `policygap.simulated-it.enabled` is `true`. Only the `local` profile turns it on | 403 `DENIED` |
+| The request belongs to a review of the officer | 404 `MISSING` |
+| `If-Match` is the current revision of the review, in quotes | 409 `STALE` |
+| The status is `IN_PROGRESS` and the request is open | 409 `STATE` |
+| The scenario is available for this request | 422 `REQUEST` |
+| Each correction has one report, for the assigned device, with a usable time and value | 409 `EVIDENCE` |
+| The files can be stored | 503 `STORAGE` |
+
+**Report files**
+
+Each report is a one-page PDF in English and Japanese, marked as simulated. It is written to the private container `evidence` as `reviews/{id}/requests/{id}/v{version}/item-{id}-{random}.pdf`. That name is only in `evidence.blob_key`, never in an answer. A file is never replaced. With the `local` profile, the storage is Azurite from `docker/compose.yaml`. If you changed its port, set `EVIDENCE_STORAGE_CONNECTION_STRING`.
+
+Files cannot take part in a database transaction, so the order is:
+
+1. Check the request and write the PDFs.
+2. Store the files. No transaction is open meanwhile.
+3. Lock the review and check the request again. Save the response, its reports, the status and one `RESPONSE_SIMULATED` event, with the actor type `SIMULATED_IT` and the officer who started it.
+
+If step 2 or 3 fails, nothing is saved in the database. `EvidenceCleanup` then removes the stored files, after checking that no saved report uses them. If the storage is down, it tries again every minute.
+
+The PDFs use the font BIZ UDPGothic from `src/main/resources/fonts`, under the SIL Open Font License in `OFL.txt`.
+
+**Tests**
+
+```powershell
+.\mvnw.cmd verify "-Dtest=TestReportPdfTest,EvidenceStorageTest" "-Dit.test=CorrectionIT,SimulationIT,EvidenceStorageIT"
+```
+
+They use their own temporary database and Azurite container, never the local records or files.
+
+**Limits**
+
+- The list of files to remove is in memory. If the backend stops before removing them, they stay in the storage as unused private files.
+- The PDF names the request, version and control, but not the evidence ID, because that exists only after the files are stored.
+- Reports cannot be opened, returned or accepted yet (A10 to A13).
+
 ## Integrity rules and transactions
 
 The database rejects data that breaks these rules, whichever account writes it. Each rejection is a PostgreSQL `check_violation` (SQLSTATE 23514), which Spring reports as `DataIntegrityViolationException`.
@@ -662,7 +758,7 @@ The database does not check whether `PASS` or `GAP` is the correct result for a 
 | --- | --- |
 | `entity` | 15 entities, one per table, covering all 98 columns |
 | `repository` | 15 repositories |
-| `common` | 10 enums, stored as text with exactly the names the database allows |
+| `common` | 10 enums that are stored as text with exactly the names the database allows, and `SimulationScenario`, which is not stored in a column of its own |
 
 **Entities**
 

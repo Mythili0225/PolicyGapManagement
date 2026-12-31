@@ -183,9 +183,8 @@ describe('device assessment', () => {
     expect(main()).toContain('2/5')
     expect(main()).toContain('要是正')
     expect(main()).toContain('評価日時2026/12/30 9:00:00 JST')
-    // S06 does not exist yet.
-    expect(button('是正を依頼 →').attributes('disabled')).toBeDefined()
-    expect(main()).toContain('この画面は準備中です。')
+    await click('是正を依頼 →')
+    expect(path()).toBe('/gaps/12')
   })
 
   it('does not present five passes as an approval', async () => {

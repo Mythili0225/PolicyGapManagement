@@ -1,8 +1,20 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 
-import { assessDevice, confirmPolicy, fetchReview } from '@/services/reviews'
-import type { AssessmentInput, RequirementsInput, ReviewDetail } from '@/types/reviewDetail'
+import {
+  assessDevice,
+  confirmPolicy,
+  fetchReview,
+  requestCorrection,
+  simulateResponse,
+} from '@/services/reviews'
+import type {
+  AssessmentInput,
+  CorrectionInput,
+  RequirementsInput,
+  ReviewDetail,
+  Scenario,
+} from '@/types/reviewDetail'
 import type { ApiFailure } from '@/types/session'
 import { toApiFailure, toSaveFailure } from '@/utils/apiFailure'
 
@@ -90,8 +102,34 @@ export const useReviewDetailStore = defineStore('reviewDetail', () => {
       return { status, revision, settings, latestRun: run.runId === undefined ? null : run }
     })
 
+  /** S06 */
+  const correct = (input: CorrectionInput) =>
+    save(async (token, current) => {
+      const { status, revision, request } = await requestCorrection(token, current, input)
+      return { status, revision, request }
+    })
+
+  /** S06, for the demo only. */
+  const simulate = (scenario: Scenario) =>
+    save(async (token, current) => {
+      const answer = await simulateResponse(token, current, scenario)
+      const { status, revision, request, evidence } = answer
+      return { status, revision, request, evidence }
+    })
+
   // Nothing may stay behind when the officer signs out, the session ends or someone else signs in.
   watch(() => session.officer?.officerId, clear, { flush: 'sync' })
 
-  return { review, loading, failure, saving, saveFailure, load, confirm, assess }
+  return {
+    review,
+    loading,
+    failure,
+    saving,
+    saveFailure,
+    load,
+    confirm,
+    assess,
+    correct,
+    simulate,
+  }
 })

@@ -234,7 +234,9 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 		assertThat(request.get("status").asString()).isEqualTo("OPEN");
 		assertThat(request.get("dueDate").asString()).isEqualTo("2027-01-05");
 		assertThat(request.get("items").toString())
-			.isEqualTo("[{\"controlCode\":\"USB\",\"requestedValue\":\"BLOCKED\"}]");
+			.isEqualTo("[{\"itemId\":" + first.item() + ",\"controlCode\":\"USB\",\"requestedValue\":\"BLOCKED\"}]");
+		// Nothing can be simulated while a response is under review.
+		assertThat(request.get("scenarios").isEmpty()).isTrue();
 		assertThat(request.at("/response/decision").asString()).isEqualTo("PENDING");
 		JsonNode report = body.at("/evidence/0");
 		assertThat(report.propertyNames()).containsExactly("evidenceId", "controlCode", "deviceRef", "tester",
@@ -252,6 +254,9 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 		long evidence = SchemaFixture.evidence(owner, response, first.item(), "v2.pdf");
 		body = detail(browser, seed);
 		assertThat(body.at("/request/response/version").asInt()).isEqualTo(2);
+		assertThat(body.at("/request/history").findValuesAsString("version")).containsExactly("2", "1");
+		assertThat(body.at("/request/history/0")).isEqualTo(body.at("/request/response"));
+		assertThat(body.at("/request/history/1/returnReason").asString()).isEqualTo("Wrong device");
 		assertThat(body.get("evidence")).hasSize(1);
 		assertThat(body.at("/evidence/0/evidenceId").asLong()).isEqualTo(evidence);
 

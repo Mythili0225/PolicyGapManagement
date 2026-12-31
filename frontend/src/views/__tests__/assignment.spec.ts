@@ -139,6 +139,7 @@ describe('navigation', () => {
       '/projects/13',
       '/requirements/13',
       '/devices/13',
+      '/gaps/13',
     ])
     expect(page.get('nav [aria-current=page]').text()).toBe('顧客・プロジェクト')
     await click('ダッシュボードに戻る')

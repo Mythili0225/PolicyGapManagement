@@ -15,9 +15,13 @@ public enum ErrorCode {
 
 	REQUEST(HttpStatus.UNPROCESSABLE_CONTENT, "M06"),
 
+	EVIDENCE(HttpStatus.CONFLICT, "M07"),
+
 	STATE(HttpStatus.CONFLICT, "M08"),
 
 	STALE(HttpStatus.CONFLICT, "M09"),
+
+	STORAGE(HttpStatus.SERVICE_UNAVAILABLE, "M10"),
 
 	SAVE(HttpStatus.INTERNAL_SERVER_ERROR, "M11");
 
