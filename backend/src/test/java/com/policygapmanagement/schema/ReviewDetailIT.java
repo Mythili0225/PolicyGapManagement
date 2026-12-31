@@ -183,8 +183,8 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 				seed.rules().get("USB"));
 		JsonNode body = detail(signedIn("test_officer"), seed);
 		assertThat(body.get("settings").toString()).isEqualTo("""
-				[{"controlCode":"USB","observedValue":"ALLOWED","source":"IT sample","observedAt":"2026-12-27T00:00:00Z"},\
-				{"controlCode":"FIREWALL","observedValue":null,"source":null,"observedAt":null}]""");
+				[{"controlCode":"USB","observedValue":"ALLOWED","source":"IT sample","observedAt":"2026-12-27T00:00:00Z","verified":true},\
+				{"controlCode":"FIREWALL","observedValue":null,"source":null,"observedAt":null,"verified":false}]""");
 		assertThat(body.get("latestRun").isNull()).isTrue();
 	}
 

@@ -1,6 +1,6 @@
 # PolicyGapManagement frontend
 
-Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03) and confirm its security requirements (S04). The other business screens are not built yet.
+Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03), confirm its security requirements (S04) and assess the device (S05). The other business screens are not built yet.
 
 Run every command in Windows PowerShell from the `frontend` folder. You need Node.js 26 (or 24.15 and later).
 
@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts` and `requirements.spec.ts` cover S02, S03 and S04 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
+`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts`, `requirements.spec.ts` and `device.spec.ts` cover S02 to S05 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
 
 `npm run build` also runs the type check and writes to `dist`. `npm run lint:fix` and `npm run format` correct files in place. `npm run test:watch` reruns tests as you edit.
 
@@ -57,6 +57,7 @@ http://localhost:5173/setup shows whether the backend can be reached. It exists 
 | `/home`                   | S02 Dashboard             | Signed-in officers |
 | `/projects/:reviewId`     | S03 Clients and projects  | Signed-in officers |
 | `/requirements/:reviewId` | S04 Security requirements | Signed-in officers |
+| `/devices/:reviewId`      | S05 Device assessment     | Signed-in officers |
 | Anything else             | Leads to `/home`          |                    |
 
 | File                   | Task                                                       |
@@ -115,7 +116,7 @@ Shows the reviews and counts from `GET /api/v1/reviews` (A04, see [backend/READM
 
 **Adding a screen**
 
-Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S05, add a route named `devices` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry, the next action and the button on S04 then work without further changes.
+Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S06, add a route named `gaps` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry, the next action and the button on S05 then work without further changes.
 
 **Known limits**
 
@@ -169,7 +170,27 @@ The officer compares the five requirements with the agreement, corrects them if 
 **Known limits**
 
 - Leaving the screen or reloading the page discards the draft.
-- The next step, device assessment, is unavailable until S05 exists.
+
+## Device assessment
+
+The officer enters the settings IT reported, with their source and time, and sends them with A07 (see [backend/README.md](../backend/README.md#assess-a-device-a07)). The backend compares them. The browser never decides whether a value passes.
+
+| File                                 | Task                                               |
+| ------------------------------------ | -------------------------------------------------- |
+| `views/DeviceView.vue`               | The screen, its input, drafts and the confirmation |
+| `components/DeviceSettingsTable.vue` | Requirements next to the settings and results      |
+| `components/AssessmentSummary.vue`   | Total, passed, gaps and unverified                 |
+
+- "Run assessment" needs every detail and asks for confirmation, because the settings cannot change afterwards. If something is missing, it names it and sends nothing.
+- "Save draft" is available while something is missing. The draft is still there when the review is opened again.
+- A value is shown as unverified until it, the source and the time are valid.
+- Times are entered and shown in Japan Standard Time, whatever the time zone of the computer. A time in the future is refused.
+- After an assessment, the screen shows the latest results and is read-only.
+
+**Known limits**
+
+- Leaving the screen or reloading the page discards input that was not saved.
+- The next step is unavailable until S06 and S08 exist.
 
 ## Languages
 

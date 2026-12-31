@@ -1,17 +1,11 @@
 package com.policygapmanagement.schema;
 
 import java.net.http.HttpResponse;
-import java.sql.Connection;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
@@ -357,32 +351,6 @@ class PolicyConfirmationIT extends ReviewApiTestSupport {
 			.containsExactly(winner == 0 ? "10" : "20");
 		assertThat(owner.queryForObject("select count(*) from audit_event", Integer.class)).isEqualTo(1);
 		assertThat(owner.queryForObject("select sum(revision) from review", Integer.class)).isEqualTo(1);
-	}
-
-	/** Holds a lock until every call waits in the database, then releases it. */
-	private List<HttpResponse<String>> whileLocked(String lock, List<Callable<HttpResponse<String>>> calls)
-			throws Exception {
-		try (ExecutorService executor = Executors.newFixedThreadPool(calls.size());
-				Connection connection = owner.getDataSource().getConnection();
-				Statement statement = connection.createStatement()) {
-			connection.setAutoCommit(false);
-			statement.execute(lock);
-			List<Future<HttpResponse<String>>> results = calls.stream().map(executor::submit).toList();
-			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-			while (owner.queryForObject("""
-					select count(*) from pg_stat_activity
-					where usename = 'policygap_app' and cardinality(pg_blocking_pids(pid)) > 0""",
-					Integer.class) < calls.size()) {
-				assertThat(System.nanoTime()).as("waiting for the lock").isLessThan(deadline);
-				Thread.sleep(20);
-			}
-			connection.rollback();
-			List<HttpResponse<String>> responses = new ArrayList<>();
-			for (Future<HttpResponse<String>> result : results) {
-				responses.add(result.get(20, TimeUnit.SECONDS));
-			}
-			return responses;
-		}
 	}
 
 	// Rollback

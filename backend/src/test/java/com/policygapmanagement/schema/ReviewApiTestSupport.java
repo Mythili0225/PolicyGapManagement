@@ -1,10 +1,18 @@
 package com.policygapmanagement.schema;
 
 import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.persistence.EntityManagerFactory;
 
@@ -128,6 +136,32 @@ abstract class ReviewApiTestSupport {
 		TABLES.forEach(table -> contents.put(table,
 				owner.queryForList("select xmin::text, t::text from " + table + " t order by t::text")));
 		return contents;
+	}
+
+	/** Holds a lock until every call waits in the database, then releases it. */
+	List<HttpResponse<String>> whileLocked(String lock, List<Callable<HttpResponse<String>>> calls)
+			throws Exception {
+		try (ExecutorService executor = Executors.newFixedThreadPool(calls.size());
+				Connection connection = owner.getDataSource().getConnection();
+				Statement statement = connection.createStatement()) {
+			connection.setAutoCommit(false);
+			statement.execute(lock);
+			List<Future<HttpResponse<String>>> results = calls.stream().map(executor::submit).toList();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+			while (owner.queryForObject("""
+					select count(*) from pg_stat_activity
+					where usename = 'policygap_app' and cardinality(pg_blocking_pids(pid)) > 0""",
+					Integer.class) < calls.size()) {
+				assertThat(System.nanoTime()).as("waiting for the lock").isLessThan(deadline);
+				Thread.sleep(20);
+			}
+			connection.rollback();
+			List<HttpResponse<String>> responses = new ArrayList<>();
+			for (Future<HttpResponse<String>> result : results) {
+				responses.add(result.get(20, TimeUnit.SECONDS));
+			}
+			return responses;
+		}
 	}
 
 	Browser anonymous() {

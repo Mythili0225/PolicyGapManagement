@@ -2,6 +2,7 @@ package com.policygapmanagement.dto;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +21,7 @@ import com.policygapmanagement.common.ReviewStatus;
  * Output of A05. Every list of controls is in the order BR-01 to BR-05.
  *
  * @param confirmedAt null until the officer confirms the requirements
- * @param settings device values recorded before the first run. Empty if none were recorded.
+ * @param settings device values recorded for the first run, or its draft. Empty if none were recorded.
  * @param latestRun null until the first completed assessment
  * @param request the most recent correction request, or null. Its runId tells which run it belongs to.
  * @param evidence reports of the latest response to that request
@@ -55,12 +56,13 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 
 	}
 
-	/** Values are null where a draft is incomplete. */
-	public record Setting(ControlCode controlCode, String observedValue, String source, Instant observedAt) {
+	/** Values are null where a draft is incomplete. Without all three, or with an invalid value, it is not verified. */
+	public record Setting(ControlCode controlCode, String observedValue, String source, Instant observedAt,
+			boolean verified) {
 
 		static Setting of(com.policygapmanagement.entity.Setting setting) {
 			return new Setting(setting.getRule().getControlCode(), setting.getObservedValue(), setting.getSource(),
-					setting.getObservedAt());
+					setting.getObservedAt(), setting.isVerified());
 		}
 
 	}
@@ -121,7 +123,15 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 			List<Evidence> evidence) {
 		return new ReviewDetailResponse(review.getId(), review.getStatus(), review.getRevision(),
 				review.getConfirmedAt() != null, review.getConfirmedAt(), Assignment.of(review.getAssignment()), policy,
-				inOrder(settings, Setting::of, Setting::controlCode), latestRun, request, evidence);
+				settings(settings), latestRun, request, evidence);
+	}
+
+	public static List<Setting> settings(Collection<com.policygapmanagement.entity.Setting> settings) {
+		return inOrder(settings, Setting::of, Setting::controlCode);
+	}
+
+	public static List<Finding> findings(Collection<com.policygapmanagement.entity.Finding> findings) {
+		return inOrder(findings, Finding::of, Finding::controlCode);
 	}
 
 	public static Policy policy(com.policygapmanagement.entity.Policy policy,
@@ -133,7 +143,7 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 	public static Run run(com.policygapmanagement.entity.Assessment run,
 			List<com.policygapmanagement.entity.Finding> findings) {
 		return new Run(run.getId(), run.getRunNo(), run.getAssessedAt(), run.getPassedCount(),
-				ControlCode.values().length, inOrder(findings, Finding::of, Finding::controlCode));
+				ControlCode.values().length, findings(findings));
 	}
 
 	public static Request request(com.policygapmanagement.entity.Correction correction,
@@ -151,7 +161,8 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 		return inOrder(reports, report -> Evidence.of(report, byReport.get(report.getId())), Evidence::controlCode);
 	}
 
-	private static <E, D> List<D> inOrder(List<E> entities, Function<E, D> convert, Function<D, ControlCode> control) {
+	private static <E, D> List<D> inOrder(Collection<E> entities, Function<E, D> convert,
+			Function<D, ControlCode> control) {
 		return entities.stream().map(convert).sorted(Comparator.comparing(control)).toList();
 	}
 

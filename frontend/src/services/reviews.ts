@@ -1,7 +1,14 @@
 import { isAxiosError } from 'axios'
 
 import type { ReviewFilters, ReviewList } from '@/types/review'
-import type { PolicyConfirmation, RequirementsInput, ReviewDetail } from '@/types/reviewDetail'
+import type {
+  AssessmentAnswer,
+  AssessmentInput,
+  PolicyConfirmation,
+  RequirementsInput,
+  ReviewDetail,
+} from '@/types/reviewDetail'
+import { fromJstInput } from '@/utils/dateTime'
 
 import { http } from './http'
 
@@ -45,6 +52,27 @@ export async function confirmPolicy(
     headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` },
   })
   if (!data.policy || !data.confirmedAt) throw new Error('The response is not a confirmation')
+  return data
+}
+
+/** A07. Sends what is known. The backend decides whether that is an assessment or a draft. */
+export async function assessDevice(
+  token: string,
+  { reviewId, revision }: ReviewDetail,
+  { source, observedAt, values }: AssessmentInput,
+): Promise<AssessmentAnswer> {
+  const body = {
+    source: source || null,
+    observedAt: observedAt ? fromJstInput(observedAt) : null,
+    values: Object.fromEntries(
+      Object.entries(values).map(([code, value]) => [code, value === '' ? null : value]),
+    ),
+  }
+  const { data } = await http.post<AssessmentAnswer>(`${REVIEWS_URL}/${reviewId}/runs`, body, {
+    headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` },
+  })
+  if (!Array.isArray(data.settings) || (data.runId !== undefined && !Array.isArray(data.findings)))
+    throw new Error('The response is not an assessment')
   return data
 }
 

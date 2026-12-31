@@ -54,6 +54,11 @@ public class Setting {
 		this.observedAt = observedAt;
 	}
 
+	/** Whether the value, its source and its time are known, so it can be compared. */
+	public boolean isVerified() {
+		return source != null && observedAt != null && rule.getControlCode().allowsObservation(observedValue);
+	}
+
 	public Long getId() {
 		return id;
 	}

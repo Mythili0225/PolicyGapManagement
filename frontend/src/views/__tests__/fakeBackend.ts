@@ -2,7 +2,7 @@ import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios
 
 import { http } from '@/services/http'
 import type { ReviewList, ReviewSummary } from '@/types/review'
-import type { Rule } from '@/types/reviewDetail'
+import type { Finding, ReviewDetail, Rule, Setting } from '@/types/reviewDetail'
 
 export const officer = {
   officerId: 7,
@@ -67,10 +67,34 @@ export const RULES: Rule[] = [
   { controlCode: 'FIREWALL', clause: '§4.5', operator: 'EQ', targetValue: 'ENABLED', unit: null },
 ]
 
+/** The first controls fail and the others pass. */
+function assessment({ passedCount, requiredCount }: ReviewSummary) {
+  if (passedCount === null) return { settings: [], latestRun: null }
+  const failed = requiredCount - passedCount
+  const wrong = ['ALLOWED', 'ALLOWED', '15', 'DISABLED', 'DISABLED']
+  const findings = RULES.map(({ controlCode, targetValue }, index): Finding => ({
+    controlCode,
+    effectiveValue: index < failed ? wrong[index]! : targetValue,
+    outcome: index < failed ? 'GAP' : 'PASS',
+  }))
+  const settings = findings.map(({ controlCode, effectiveValue }): Setting => ({
+    controlCode,
+    observedValue: effectiveValue,
+    source: 'IT list',
+    observedAt: '2026-11-17T00:00:00Z',
+    verified: true,
+  }))
+  const assessedAt = '2026-11-17T01:00:00Z'
+  return {
+    settings,
+    latestRun: { runId: 1, runNo: 1, assessedAt, passedCount, requiredCount, findings },
+  }
+}
+
 /** The answer of A05 for one of the reviews. Only the first one has an end date. */
 export function detailOf(item: ReviewSummary, rules = RULES, frozen = false) {
-  const { reviewId, status, revision, passedCount, requiredCount, openGapCount, ...assignment } =
-    item
+  const { reviewId, status, revision } = item
+  const { clientRef, projectRef, projectName, employeeRef, employeeName, deviceRef } = item
   const confirmed = status !== 'REVIEW_REQUIREMENTS'
   return {
     reviewId,
@@ -79,7 +103,12 @@ export function detailOf(item: ReviewSummary, rules = RULES, frozen = false) {
     confirmed,
     confirmedAt: confirmed ? '2026-11-16T15:30:00Z' : null,
     assignment: {
-      ...assignment,
+      clientRef,
+      projectRef,
+      projectName,
+      employeeRef,
+      employeeName,
+      deviceRef,
       startDate: '2026-12-01',
       endDate: reviewId === 11 ? '2027-03-31' : null,
     },
@@ -90,8 +119,7 @@ export function detailOf(item: ReviewSummary, rules = RULES, frozen = false) {
       frozen: frozen || confirmed,
       rules,
     },
-    settings: [],
-    latestRun: passedCount === null ? null : { passedCount, requiredCount, openGapCount },
+    ...assessment(item),
     request: null,
     evidence: [],
   }
@@ -121,6 +149,10 @@ export class FakeBackend {
   /** Set to answer the next confirmations or agreements differently. */
   overrideConfirmation: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
   overrideAgreement: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  /** Set to answer the next assessments differently. */
+  overrideAssessment: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  /** Results of assessments and drafts, by review. */
+  recorded = new Map<number, Pick<ReviewDetail, 'settings' | 'latestRun'>>()
   /** Reviews whose agreement another review has confirmed. */
   frozen: number[] = []
   /** Rules changed by a confirmation. */
@@ -194,7 +226,67 @@ export class FakeBackend {
   }
 
   private detail(item: ReviewSummary) {
-    return detailOf(item, this.rules.get(item.reviewId), this.frozen.includes(item.reviewId))
+    return {
+      ...detailOf(item, this.rules.get(item.reviewId), this.frozen.includes(item.reviewId)),
+      ...this.recorded.get(item.reviewId),
+    }
+  }
+
+  /** Compares like the real backend. Its input checks are left to its own tests. */
+  private async assess(
+    config: InternalAxiosRequestConfig,
+    review: ReviewSummary,
+    body: { source: string; observedAt: string; values: Record<string, string | number | null> },
+    token: string | undefined,
+    ifMatch: string | undefined,
+  ) {
+    if (token !== this.token) return this.error(config, 403, 'DENIED', 'M02')
+    if (this.overrideAssessment) return (await this.overrideAssessment(config)) as never
+    if (ifMatch !== `"${review.revision}"`) return this.error(config, 409, 'STALE', 'M09')
+    const { source, observedAt, values } = body
+    const settings = RULES.map(({ controlCode }): Setting => {
+      const observedValue = values[controlCode]?.toString() ?? null
+      const verified = !!(source && observedAt && observedValue && observedValue !== '0')
+      const time = observedAt && new Date(observedAt).toISOString()
+      return { controlCode, observedValue, source, observedAt: time, verified }
+    })
+    const complete = settings.every((setting) => setting.verified)
+    const findings = RULES.map(({ controlCode, operator, targetValue }): Finding => {
+      const value = String(values[controlCode])
+      const pass = operator === 'LTE' ? Number(value) <= Number(targetValue) : value === targetValue
+      return { controlCode, effectiveValue: value, outcome: pass ? 'PASS' : 'GAP' }
+    })
+    const passedCount = findings.filter((finding) => finding.outcome === 'PASS').length
+    const run = {
+      runId: 50,
+      runNo: 1,
+      assessedAt: '2026-12-30T00:00:00Z',
+      passedCount,
+      requiredCount: 5,
+      findings,
+    }
+    const passed = passedCount === 5 ? ('READY_FOR_APPROVAL' as const) : ('GAPS_FOUND' as const)
+    const saved = {
+      ...review,
+      status: complete ? passed : ('EVIDENCE_NEEDED' as const),
+      revision: review.revision + 1,
+      passedCount: complete ? passedCount : null,
+      openGapCount: complete ? 5 - passedCount : 0,
+    }
+    this.reviews = this.reviews.map((entry) => (entry === review ? saved : entry))
+    this.recorded.set(review.reviewId, { settings, latestRun: complete ? run : null })
+    const { reviewId, status, revision } = saved
+    return complete
+      ? this.answer(config, 201, { reviewId, status, revision, ...run, settings })
+      : this.answer(config, 200, {
+          code: 'INCOMPLETE',
+          messageKey: 'M05',
+          reviewId,
+          status,
+          revision,
+          fields: settings.filter((entry) => !entry.verified).map((entry) => entry.controlCode),
+          settings,
+        })
   }
 
   /** Follows the order of the checks in the real backend. Its rule checks are left to its own tests. */
@@ -233,9 +325,10 @@ export class FakeBackend {
     if (config.url !== '/api/v1/session') {
       if (!this.signedIn) return this.error(config, 401, 'AUTH', 'M01')
       const [, target, part] =
-        config.url!.match(/^\/api\/v1\/reviews\/(\d+)\/(policy|agreement)$/) ?? []
+        config.url!.match(/^\/api\/v1\/reviews\/(\d+)\/(policy|agreement|runs)$/) ?? []
       const review = this.reviews.find((entry) => entry.reviewId === Number(target))
       if (review && part === 'policy') return this.confirm(config, review, body, token, ifMatch)
+      if (review && part === 'runs') return this.assess(config, review, body, token, ifMatch)
       if (review && part === 'agreement') {
         if (this.overrideAgreement) return (await this.overrideAgreement(config)) as never
         return this.answer(config, 200, new Blob(['%PDF'], { type: 'application/pdf' }))

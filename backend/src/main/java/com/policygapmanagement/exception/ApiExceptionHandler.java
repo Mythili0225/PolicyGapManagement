@@ -60,6 +60,11 @@ public class ApiExceptionHandler {
 	}
 
 	@ExceptionHandler
+	ResponseEntity<ErrorResponse> inputRejected(InputRejectedException ex, HttpServletRequest request) {
+		return errors.response(ErrorCode.REQUEST, request, null, ex.fields());
+	}
+
+	@ExceptionHandler
 	ResponseEntity<ErrorResponse> wrongState(ReviewStateException ex, HttpServletRequest request) {
 		return errors.response(ErrorCode.STATE, request);
 	}

@@ -5,6 +5,7 @@ import { http } from '@/services/http'
 import { useSessionStore } from '@/stores/session'
 import AssignmentView from '@/views/AssignmentView.vue'
 import DashboardView from '@/views/DashboardView.vue'
+import DeviceView from '@/views/DeviceView.vue'
 import RequirementsView from '@/views/RequirementsView.vue'
 import SignInView from '@/views/SignInView.vue'
 
@@ -14,7 +15,7 @@ const router = createRouter({
   routes: [
     { path: '/login', name: 'login', component: SignInView },
     { path: '/home', name: 'home', component: DashboardView, meta: { menu: true } },
-    // S03 and S04 show the review in the address, so a reload or a saved link opens the same one.
+    // S03 to S05 show the review in the address, so a reload or a saved link opens the same one.
     {
       path: '/projects/:reviewId',
       name: 'projects',
@@ -26,6 +27,13 @@ const router = createRouter({
       path: '/requirements/:reviewId',
       name: 'requirements',
       component: RequirementsView,
+      props: true,
+      meta: { menu: true },
+    },
+    {
+      path: '/devices/:reviewId',
+      name: 'devices',
+      component: DeviceView,
       props: true,
       meta: { menu: true },
     },

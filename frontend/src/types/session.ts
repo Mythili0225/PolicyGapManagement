@@ -38,6 +38,6 @@ export interface ApiFailure {
   key: MessageKey | RequestFailure
   /** Only for unexpected server failures. The same ID is in the backend log. */
   traceId?: string
-  /** Only for M04: the rejected fields, or the control codes of rejected rules. */
+  /** Only for M04 and M06, if known: the rejected fields, or the codes of rejected controls. */
   fields?: string[]
 }

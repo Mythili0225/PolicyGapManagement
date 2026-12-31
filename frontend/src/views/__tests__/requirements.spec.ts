@@ -262,9 +262,8 @@ describe('confirmation', () => {
     ])
     expect(main()).toContain('確定日時2026/11/17 0:30:00 JST')
     expect(page.get('[aria-current=step]').text()).toBe('2 端末評価')
-    // S05 does not exist yet.
-    expect(button('端末を評価 →').attributes('disabled')).toBeDefined()
-    expect(main()).toContain('この画面は準備中です。')
+    await click('端末を評価 →')
+    expect(path()).toBe('/devices/12')
   })
 
   it('sends only one request, however often the button is pressed', async () => {
@@ -312,7 +311,8 @@ describe('confirmation', () => {
     await flushPromises()
     expect(page.findAll('tbody tr')[1]!.text()).toContain('評価待ち')
     expect(page.get('.hero').text()).toContain('PC-Y')
-    expect(button('端末を評価 →').attributes('disabled')).toBeDefined()
+    await click('端末を評価 →')
+    expect(path()).toBe('/devices/12')
   })
 
   it('renews an outdated security token by itself', async () => {

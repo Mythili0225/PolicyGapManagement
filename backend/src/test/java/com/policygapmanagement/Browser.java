@@ -94,7 +94,7 @@ public final class Browser {
 		assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
 		JsonNode error = json(response);
 		List<String> names = new ArrayList<>(List.of("code", "messageKey", "traceId"));
-		if (code.equals("POLICY")) {
+		if (code.equals("POLICY") || code.equals("REQUEST") && error.has("fields")) {
 			names.add("fields");
 		}
 		if (code.equals("STALE")) {

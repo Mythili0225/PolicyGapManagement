@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06) and open its agreement. The other review APIs are not built yet.
+Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06), open its agreement and assess the device (A07). The other review APIs are not built yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -228,7 +228,7 @@ DELETE /api/v1/session      X-CSRF-TOKEN: <token 2>
 | 409 `STATE` | M08 | The status of the review does not allow this action |
 | 409 `STALE` | M09 | The review has changed since it was read. `revision` holds the current one, if known |
 | 422 `POLICY` | M04 | The requirements are incomplete or invalid. `fields` names each problem |
-| 422 `REQUEST` | M06 | The body is not valid JSON, or a parameter is invalid |
+| 422 `REQUEST` | M06 | The body is not valid JSON, or a value is invalid. A07 names rejected values in `fields` |
 | 500 `SAVE` | M11 | Unexpected failure |
 
 A failed sign-in never says why. A wrong password, an unknown or inactive account and empty fields all give the same 401. The `traceId` also appears on the log lines of that request.
@@ -427,7 +427,7 @@ These parts are filled as the review progresses:
 
 | Field | Contents | Empty until |
 | --- | --- | --- |
-| `settings` | `controlCode`, `observedValue`, `source`, `observedAt`. Values are `null` where a draft is incomplete | Settings are recorded |
+| `settings` | `controlCode`, `observedValue`, `source`, `observedAt`, `verified`. Values are `null` where a draft is incomplete | Settings are recorded |
 | `latestRun` | `runId`, `runNo`, `assessedAt`, `passedCount`, `requiredCount`, and `findings` with `controlCode`, `effectiveValue`, `outcome`, `reason` | The first completed assessment |
 | `request` | `correctionId`, `runId`, `status`, `ownerTeam`, `dueDate`, `instructions`, `items`, and the latest `response` with its version, decision and return reason | A correction is requested |
 | `evidence` | Reports of that response, with `openedAt` and `reviewedAt` | IT responds |
@@ -479,10 +479,10 @@ X-CSRF-TOKEN: <token from A01 or A02>
   "effectiveDate": "2026-12-01",
   "rules": [
     { "controlCode": "USB", "clause": "§4.1", "operator": "EQ", "targetValue": "BLOCKED" },
-    { "controlCode": "EMAIL", "clause": "§4.2", "operator": "EQ", "targetValue": "BLOCKED" },
+    { "controlCode": "MAIL", "clause": "§4.2", "operator": "EQ", "targetValue": "BLOCKED" },
     { "controlCode": "LOCK", "clause": "§4.3", "operator": "LTE", "targetValue": "5" },
-    { "controlCode": "ENC", "clause": "§4.4", "operator": "EQ", "targetValue": "ENABLED" },
-    { "controlCode": "FW", "clause": "§4.5", "operator": "EQ", "targetValue": "ENABLED" }
+    { "controlCode": "DISK", "clause": "§4.4", "operator": "EQ", "targetValue": "ENABLED" },
+    { "controlCode": "FIREWALL", "clause": "§4.5", "operator": "EQ", "targetValue": "ENABLED" }
   ],
   "assignmentVerified": true,
   "requirementsReviewed": true
@@ -506,7 +506,7 @@ The answer is 200 with `reviewId`, `status` (`READY_TO_ASSESS`), the new `revisi
 | `effectiveDate` | The date stored for that version, and not after the assignment starts | `effectiveDate` |
 | `rules` | Each of the five controls exactly once, and no others | Control code, or `rules` for an unknown one |
 | `operator` | `LTE` for `LOCK`, `EQ` for the others | Control code |
-| `targetValue` | `USB`, `EMAIL`: `ALLOWED` or `BLOCKED`. `ENC`, `FW`: `ENABLED` or `DISABLED`. `LOCK`: whole minutes from 1 to 60 | Control code |
+| `targetValue` | `USB`, `MAIL`: `ALLOWED` or `BLOCKED`. `DISK`, `FIREWALL`: `ENABLED` or `DISABLED`. `LOCK`: whole minutes from 1 to 60 | Control code |
 | `clause` | 1 to 200 characters, not blank | Control code |
 | `assignmentVerified`, `requirementsReviewed` | Both `true` | The same name |
 
@@ -566,6 +566,73 @@ The PDFs show the original agreement. Correcting a rule in A06 never changes the
    ```powershell
    .\mvnw.cmd verify "-Dtest=AgreementDocumentsTest" "-Dit.test=AgreementIT"
    ```
+
+## Assess a device (A07)
+
+`POST /api/v1/reviews/{id}/runs` records the settings IT reported and compares them with the confirmed requirements. The officer enters the values. Nothing is read from the device.
+
+```text
+POST /api/v1/reviews/2/runs
+If-Match: "1"
+X-CSRF-TOKEN: <token from A01 or A02>
+```
+
+```json
+{
+  "source": "IT sample",
+  "observedAt": "2026-12-27T09:00:00+09:00",
+  "values": { "USB": "ALLOWED", "MAIL": "ALLOWED", "LOCK": 15, "DISK": "ENABLED", "FIREWALL": "ENABLED" }
+}
+```
+
+The report decides which of two answers comes back:
+
+| | Complete report | Incomplete report |
+| --- | --- | --- |
+| Answer | 201 with `runId`, `runNo`, `assessedAt`, `passedCount`, `requiredCount`, `findings` | 200 with `code` `INCOMPLETE`, `messageKey` `M05` and `fields`, which names what is missing |
+| Status | `READY_FOR_APPROVAL` if all five pass, otherwise `GAPS_FOUND` | `EVIDENCE_NEEDED` |
+| Saved | Five settings, one assessment, five findings | Five settings, some of them empty |
+| Audit event | `RUN_SAVED`, `SUCCESS` | `DRAFT_SAVED`, `INCOMPLETE` |
+
+Both also contain `reviewId`, `status`, the new `revision` and `settings`. For the example above, USB, MAIL and LOCK are gaps, and DISK and FIREWALL pass.
+
+A draft can be sent again as often as needed, and each one replaces the last. After an assessment, the settings can no longer change. Later runs will come from accepted corrections (A13). Passing all five checks does not approve the device.
+
+**Checks, in this order**
+
+| Check | If it fails |
+| --- | --- |
+| The review belongs to the officer | 404 `MISSING` |
+| `If-Match` is the current revision, in quotes | 409 `STALE` |
+| The status is `READY_TO_ASSESS` or `EVIDENCE_NEEDED`, and there is no assessment yet | 409 `STATE` |
+| The policy belongs to the client and project of the assignment and has five rules | 422 `POLICY` |
+| The report can be stored, as described below | 422 `REQUEST` |
+
+| Input | Makes a draft | Refused with 422, nothing saved |
+| --- | --- | --- |
+| `source` | Missing or blank | Over 120 characters, or control characters |
+| `observedAt` | Missing or blank | In the future, not a date and time, or without an offset |
+| `values` | A control is missing, or its value cannot be compared, such as `0` minutes or an unknown word | An unknown or repeated control code, or a value over 64 characters |
+
+An invalid value in a draft is stored as reported and counts as unverified. Without a source and time, no value counts as verified. In A05 and A07, `settings[].verified` shows this. Anything else in the request, such as a result, is ignored.
+
+**Comparison**
+
+`AssessmentService.evaluate` uses the operator and target of each confirmed rule. `EQ` needs the same value. `LTE` passes up to and including the maximum, so with a limit of 5 minutes, 5 passes and 6 is a gap.
+
+**How it works**
+
+Everything happens in one `READ COMMITTED` transaction. It locks the review, saves the settings, then the assessment and its findings, the status and one audit event. The revision increases by one. If any step fails, nothing is saved. When the same request arrives twice, the second waits and then gets 409 `STALE`.
+
+The settings are written before the findings, because the database refuses changes to a setting once a finding refers to it.
+
+**Tests**
+
+```powershell
+.\mvnw.cmd verify "-Dtest=AssessmentServiceTest" "-Dit.test=AssessmentIT"
+```
+
+`AssessmentIT` uses its own temporary database, never the local records. It assesses Client B with `client-b-observations.json`.
 
 ## Integrity rules and transactions
 
@@ -633,7 +700,7 @@ The database does not check whether `PASS` or `GAP` is the correct result for a 
 | --- | --- |
 | Changes the review, for example its status | `findByIdAndOfficerId` |
 | Leaves the review unchanged, for example marking a report | `findForRevisionIncrement` |
-| May do either, for example saving a draft again | `findByIdAndOfficerId`, then call `entityManager.lock(review, LockModeType.OPTIMISTIC_FORCE_INCREMENT)` only if nothing on the review will change |
+| May do either, for example saving a draft again | `findForUpdate`, then call `entityManager.lock(review, LockModeType.PESSIMISTIC_FORCE_INCREMENT)` only if nothing on the review will change. The new revision is available at once |
 
 - Using `findForRevisionIncrement` and also changing the review increases the revision twice.
 - `findForRevisionIncrement` has no effect if the transaction has already loaded the review. Call it first, or use `entityManager.lock`.

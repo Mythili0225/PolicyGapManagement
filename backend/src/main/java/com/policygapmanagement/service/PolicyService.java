@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -33,7 +32,6 @@ import com.policygapmanagement.entity.Rule;
 import com.policygapmanagement.exception.PolicyRejectedException;
 import com.policygapmanagement.exception.RecordMissingException;
 import com.policygapmanagement.exception.ReviewStateException;
-import com.policygapmanagement.exception.StaleRevisionException;
 import com.policygapmanagement.repository.AuditEventRepository;
 import com.policygapmanagement.repository.ReviewRepository;
 import com.policygapmanagement.repository.RuleRepository;
@@ -41,8 +39,6 @@ import com.policygapmanagement.repository.RuleRepository;
 /** Confirms the security requirements of a review (A06). */
 @Service
 public class PolicyService {
-
-	private static final Pattern IF_MATCH = Pattern.compile("\"(\\d{1,18})\"");
 
 	/** 1 to 200 characters without control characters, and not blank. */
 	private static final Pattern CLAUSE = Pattern.compile("(?=.*\\S)\\P{Cntrl}{1,200}");
@@ -75,7 +71,7 @@ public class PolicyService {
 	public PolicyConfirmationResponse confirm(long officerId, long reviewId, String ifMatch,
 			PolicyConfirmationRequest request) {
 		Review review = reviews.findForUpdate(reviewId, officerId).orElseThrow(RecordMissingException::new);
-		requireRevision(ifMatch, review);
+		RevisionCheck.require(ifMatch, review);
 		if (review.getStatus() != ReviewStatus.REVIEW_REQUIREMENTS) {
 			throw new ReviewStateException();
 		}
@@ -110,14 +106,6 @@ public class PolicyService {
 			.createNativeQuery("select 1 from pg_advisory_xact_lock(hashtextextended('policy', :id))", Integer.class)
 			.setParameter("id", policy.getId())
 			.getSingleResult();
-	}
-
-	/** A missing or unreadable header counts as outdated, because it does not show what the officer saw. */
-	private static void requireRevision(String ifMatch, Review review) {
-		Matcher matcher = IF_MATCH.matcher(ifMatch == null ? "" : ifMatch);
-		if (!matcher.matches() || Long.parseLong(matcher.group(1)) != review.getRevision()) {
-			throw new StaleRevisionException(review.getRevision());
-		}
 	}
 
 	/** Returns one valid rule per control. Otherwise reports every problem at once. */

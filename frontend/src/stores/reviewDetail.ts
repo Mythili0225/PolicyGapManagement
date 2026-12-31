@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 
-import { confirmPolicy, fetchReview } from '@/services/reviews'
-import type { RequirementsInput, ReviewDetail } from '@/types/reviewDetail'
+import { assessDevice, confirmPolicy, fetchReview } from '@/services/reviews'
+import type { AssessmentInput, RequirementsInput, ReviewDetail } from '@/types/reviewDetail'
 import type { ApiFailure } from '@/types/session'
 import { toApiFailure, toSaveFailure } from '@/utils/apiFailure'
 
@@ -52,19 +52,21 @@ export const useReviewDetailStore = defineStore('reviewDetail', () => {
     }
   }
 
-  /** Confirms the requirements. Returns whether it succeeded. Does nothing while another attempt runs. */
-  async function confirm(input: RequirementsInput): Promise<boolean> {
+  /** Sends a command and shows its result. Returns whether it succeeded. Does nothing while another one runs. */
+  async function save(
+    command: (token: string, current: ReviewDetail) => Promise<Partial<ReviewDetail>>,
+  ): Promise<boolean> {
     const current = review.value
     if (!current || saving.value) return false
     const request = latest
     saving.value = true
     saveFailure.value = null
     try {
-      const answer = await session.withToken((token) => confirmPolicy(token, current, input))
+      const answer = await session.withToken((token) => command(token, current))
       // The dashboard counts and statuses have changed, even if the officer has moved on.
       if (reviews.list) void reviews.load()
       if (request !== latest) return false
-      review.value = { ...current, ...answer, confirmed: true }
+      review.value = { ...current, ...answer }
       return true
     } catch (error) {
       if (request === latest) saveFailure.value = toSaveFailure(error)
@@ -74,8 +76,22 @@ export const useReviewDetailStore = defineStore('reviewDetail', () => {
     }
   }
 
+  /** S04 */
+  const confirm = (input: RequirementsInput) =>
+    save(async (token, current) => ({
+      ...(await confirmPolicy(token, current, input)),
+      confirmed: true,
+    }))
+
+  /** S05. An incomplete report becomes a draft without a run. */
+  const assess = (input: AssessmentInput) =>
+    save(async (token, current) => {
+      const { status, revision, settings, ...run } = await assessDevice(token, current, input)
+      return { status, revision, settings, latestRun: run.runId === undefined ? null : run }
+    })
+
   // Nothing may stay behind when the officer signs out, the session ends or someone else signs in.
   watch(() => session.officer?.officerId, clear, { flush: 'sync' })
 
-  return { review, loading, failure, saving, saveFailure, load, confirm }
+  return { review, loading, failure, saving, saveFailure, load, confirm, assess }
 })
