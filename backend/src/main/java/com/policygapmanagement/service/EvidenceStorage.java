@@ -1,6 +1,8 @@
 package com.policygapmanagement.service;
 
 import java.time.Duration;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 import com.azure.core.util.BinaryData;
 import com.azure.core.util.Context;
@@ -9,10 +11,12 @@ import com.azure.storage.blob.BlobServiceClientBuilder;
 import com.azure.storage.blob.BlobServiceVersion;
 import com.azure.storage.blob.models.BlobHttpHeaders;
 import com.azure.storage.blob.models.BlobRequestConditions;
+import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.blob.options.BlobParallelUploadOptions;
 import com.azure.storage.common.policy.RequestRetryOptions;
 import com.azure.storage.common.policy.RetryPolicyType;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -52,6 +56,22 @@ public class EvidenceStorage {
 				.uploadWithResponse(new BlobParallelUploadOptions(BinaryData.fromBytes(pdf))
 					.setHeaders(new BlobHttpHeaders().setContentType("application/pdf"))
 					.setRequestConditions(new BlobRequestConditions().setIfNoneMatch("*")), null, Context.NONE);
+			return null;
+		});
+	}
+
+	/** Empty if there is no such file. An outage is an error instead. */
+	public Optional<byte[]> read(String key) {
+		return run("read", () -> {
+			try {
+				return Optional.of(container.getBlobClient(key).downloadContent().toBytes());
+			}
+			catch (BlobStorageException ex) {
+				if (ex.getStatusCode() == HttpStatus.NOT_FOUND.value()) {
+					return Optional.empty();
+				}
+				throw ex;
+			}
 		});
 	}
 
@@ -60,12 +80,12 @@ public class EvidenceStorage {
 		run("delete", () -> container.getBlobClient(key).deleteIfExists());
 	}
 
-	private void run(String action, Runnable request) {
+	private <T> T run(String action, Supplier<T> request) {
 		if (container == null) {
 			throw new StorageUnavailableException("No evidence storage is configured", null);
 		}
 		try {
-			request.run();
+			return request.get();
 		}
 		catch (RuntimeException ex) {
 			throw new StorageUnavailableException("Could not " + action + " an evidence file", ex);

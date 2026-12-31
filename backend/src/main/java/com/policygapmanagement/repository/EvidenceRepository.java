@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 import com.policygapmanagement.entity.Evidence;
@@ -16,6 +17,12 @@ public interface EvidenceRepository extends Repository<Evidence, Long> {
 
 	/** Empty if the report belongs to another officer's review. */
 	Optional<Evidence> findByIdAndResponseCorrectionAssessmentReviewOfficerId(Long id, Long officerId);
+
+	/** The review to lock before the report is loaded. Empty if it belongs to another officer. */
+	@Query("""
+			select r.id from Evidence e join e.response.correction.assessment.review r
+			where e.id = :id and r.officer.id = :officerId""")
+	Optional<Long> findReviewId(Long id, Long officerId);
 
 	List<Evidence> findByBlobKeyIn(Collection<String> blobKeys);
 

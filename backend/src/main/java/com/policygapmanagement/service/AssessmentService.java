@@ -19,6 +19,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.policygapmanagement.common.ActorType;
@@ -36,6 +37,7 @@ import com.policygapmanagement.entity.Assignment;
 import com.policygapmanagement.entity.AuditEvent;
 import com.policygapmanagement.entity.Finding;
 import com.policygapmanagement.entity.Policy;
+import com.policygapmanagement.entity.Response;
 import com.policygapmanagement.entity.Review;
 import com.policygapmanagement.entity.Rule;
 import com.policygapmanagement.entity.Setting;
@@ -78,6 +80,10 @@ public class AssessmentService {
 
 	/** The report of IT in the form it is stored. Null stands for anything missing. */
 	private record Report(String source, Instant observedAt, Map<ControlCode, String> values) {
+	}
+
+	/** What a run compares for a control: the value IT reported first, or the one of an accepted correction. */
+	public record Observation(Setting setting, String value) {
 	}
 
 	public AssessmentService(ReviewRepository reviews, RuleRepository rules, SettingRepository settings,
@@ -213,35 +219,56 @@ public class AssessmentService {
 		else {
 			review.changeStatus(ReviewStatus.EVIDENCE_NEEDED);
 		}
-		finish(review, AuditAction.DRAFT_SAVED, AuditOutcome.INCOMPLETE, now,
+		audit(review, AuditAction.DRAFT_SAVED, AuditOutcome.INCOMPLETE, now,
 				"Unverified: " + String.join(", ", fields) + ".");
+		// Writes everything now, so the answer contains the new revision.
+		entityManager.flush();
 		return new AssessmentResponse.Draft(review.getId(), review.getStatus(), review.getRevision(), fields,
 				ReviewDetailResponse.settings(recorded));
 	}
 
 	private AssessmentResponse complete(Review review, Map<ControlCode, Setting> recorded, Instant now) {
+		Map<ControlCode, Observation> observations = new EnumMap<>(ControlCode.class);
+		recorded.forEach((control, setting) -> observations.put(control,
+				new Observation(setting, setting.getObservedValue())));
+		ReviewDetailResponse.Run run = saveRun(review, null, 1, observations, now);
+		entityManager.flush();
+		return new AssessmentResponse.Completed(review.getId(), review.getStatus(), review.getRevision(), run.runId(),
+				run.runNo(), run.assessedAt(), run.passedCount(), run.requiredCount(), run.findings(),
+				ReviewDetailResponse.settings(recorded.values()));
+	}
+
+	/**
+	 * Compares all five controls and saves the result as a new run, with the next status and an audit event. The
+	 * caller has locked and checked the review, and flushes. Also used when a correction is accepted (A13).
+	 *
+	 * @param response the accepted IT response, or null for the first run
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public ReviewDetailResponse.Run saveRun(Review review, Response response, int runNo,
+			Map<ControlCode, Observation> observations, Instant now) {
 		Map<ControlCode, FindingOutcome> outcomes = new EnumMap<>(ControlCode.class);
-		recorded.forEach((control, setting) -> outcomes.put(control, evaluate(setting.getRule().getOperator(),
-				setting.getRule().getTargetValue(), setting.getObservedValue())));
+		observations.forEach((control, observation) -> {
+			Rule rule = observation.setting().getRule();
+			outcomes.put(control, evaluate(rule.getOperator(), rule.getTargetValue(), observation.value()));
+		});
 		List<ControlCode> gaps = outcomes.keySet()
 			.stream()
 			.filter(control -> outcomes.get(control) != FindingOutcome.PASS)
 			.toList();
 		int passed = outcomes.size() - gaps.size();
 
-		Assessment run = assessments.save(new Assessment(review, null, 1, now, passed));
-		List<Finding> results = findings.saveAll(recorded.entrySet()
-			.stream()
-			.map(entry -> new Finding(run, entry.getValue(), entry.getValue().getObservedValue(),
-					outcomes.get(entry.getKey()), reason(entry.getValue())))
-			.toList());
+		Assessment run = assessments.save(new Assessment(review, response, runNo, now, passed));
+		List<Finding> results = findings.saveAll(outcomes.entrySet().stream().map(outcome -> {
+			Observation observation = observations.get(outcome.getKey());
+			return new Finding(run, observation.setting(), observation.value(), outcome.getValue(),
+					reason(observation));
+		}).toList());
 		review.changeStatus(gaps.isEmpty() ? ReviewStatus.READY_FOR_APPROVAL : ReviewStatus.GAPS_FOUND);
-		finish(review, AuditAction.RUN_SAVED, AuditOutcome.SUCCESS, now,
-				"Run 1. " + passed + " of " + outcomes.size() + " passed." + (gaps.isEmpty() ? ""
+		audit(review, AuditAction.RUN_SAVED, AuditOutcome.SUCCESS, now,
+				"Run " + runNo + ". " + passed + " of " + outcomes.size() + " passed." + (gaps.isEmpty() ? ""
 						: gaps.stream().map(ControlCode::name).collect(Collectors.joining(", ", " Gaps: ", "."))));
-		return new AssessmentResponse.Completed(review.getId(), review.getStatus(), review.getRevision(), run.getId(),
-				run.getRunNo(), run.getAssessedAt(), run.getPassedCount(), outcomes.size(),
-				ReviewDetailResponse.findings(results), ReviewDetailResponse.settings(recorded.values()));
+		return ReviewDetailResponse.run(run, results);
 	}
 
 	/** Compares a valid value with the target of its rule. The maximum itself passes. */
@@ -253,17 +280,15 @@ public class AssessmentService {
 		return passes ? FindingOutcome.PASS : FindingOutcome.GAP;
 	}
 
-	private static String reason(Setting setting) {
-		Rule rule = setting.getRule();
-		return "Observed " + setting.getObservedValue() + ", required "
+	private static String reason(Observation observation) {
+		Rule rule = observation.setting().getRule();
+		return "Observed " + observation.value() + ", required "
 				+ (rule.getOperator() == ComparisonOperator.LTE ? "at most " : "") + rule.getTargetValue() + ".";
 	}
 
-	/** Writes everything now, so the answer contains the new revision. */
-	private void finish(Review review, AuditAction action, AuditOutcome outcome, Instant now, String detail) {
+	private void audit(Review review, AuditAction action, AuditOutcome outcome, Instant now, String detail) {
 		auditEvents
 			.save(new AuditEvent(review, review.getOfficer(), ActorType.OFFICER, action, now, outcome, detail));
-		entityManager.flush();
 	}
 
 }

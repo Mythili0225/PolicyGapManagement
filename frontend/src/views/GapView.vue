@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -7,6 +7,7 @@ import AssessmentSummary from '@/components/AssessmentSummary.vue'
 import CorrectionDetails from '@/components/CorrectionDetails.vue'
 import CorrectionForm from '@/components/CorrectionForm.vue'
 import DataTable from '@/components/DataTable.vue'
+import EvidencePanel from '@/components/EvidencePanel.vue'
 import FailureMessage from '@/components/FailureMessage.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 import ReviewHeader from '@/components/ReviewHeader.vue'
@@ -15,9 +16,10 @@ import SimulationPanel from '@/components/SimulationPanel.vue'
 import WorkflowSteps from '@/components/WorkflowSteps.vue'
 import { useReviewDetailStore } from '@/stores/reviewDetail'
 import { useSessionStore } from '@/stores/session'
-import type { ControlCode, CorrectionInput, Scenario } from '@/types/reviewDetail'
+import type { CorrectionInput, Scenario } from '@/types/reviewDetail'
 import { useControlValue } from '@/utils/controlValue'
 import { formatDate, formatJst } from '@/utils/dateTime'
+import { reportsOf } from '@/utils/evidence'
 import { WORKFLOW } from '@/utils/workflow'
 
 /** S06. One correction request for all gaps, and the IT responses to it. */
@@ -32,14 +34,16 @@ const { show, required } = useControlValue()
 /** The complete form, while the officer confirms it. */
 const order = ref<CorrectionInput | null>(null)
 const justSaved = ref(false)
+/** S07 is a dialog on this screen. */
+const verifying = ref(false)
 const message = useTemplateRef('message')
-const verifyHint = useId()
 
 watch(
   () => props.reviewId,
   (reviewId) => {
     order.value = null
     justSaved.value = false
+    verifying.value = false
     return detail.load(reviewId)
   },
   { immediate: true },
@@ -59,33 +63,19 @@ const gaps = computed(
     }) ?? [],
 )
 
-const reports = computed(() =>
-  (detail.review?.evidence ?? []).map((report) => ({
-    ...report,
-    rule: detail.review!.policy.rules.find((rule) => rule.controlCode === report.controlCode)!,
-    before: valueBefore(report.controlCode),
-  })),
-)
-
-/** The value that led to the request. A later run no longer has it, but the first settings do. */
-function valueBefore(code: ControlCode) {
-  const finding = isPrevious.value
-    ? undefined
-    : run.value?.findings.find((entry) => entry.controlCode === code)
-  const setting = detail.review?.settings.find((entry) => entry.controlCode === code)
-  return finding?.effectiveValue ?? setting?.observedValue ?? null
-}
+const reports = computed(() => (detail.review ? reportsOf(detail.review) : []))
 
 const notice = computed(() => {
   switch (status.value) {
     case 'GAPS_FOUND':
       return request.value ? 'gaps.recheck' : 'gaps.guidance'
     case 'IN_PROGRESS':
+      if (request.value?.history[0]?.decision === 'RETURNED') return 'gaps.returned'
       return justSaved.value ? 'gaps.requested' : 'gaps.waiting'
     case 'REVIEW_EVIDENCE':
       return justSaved.value ? 'gaps.responded' : 'gaps.review'
     case 'READY_FOR_APPROVAL':
-      return 'gaps.resolved'
+      return request.value ? 'gaps.passed' : 'gaps.resolved'
     case 'APPROVED':
       return 'assignment.readOnly'
     default:
@@ -119,6 +109,16 @@ async function create() {
 
 async function simulate(scenario: Scenario) {
   await showResult(await detail.simulate(scenario))
+}
+
+function verify() {
+  detail.saveFailure = null
+  verifying.value = true
+}
+
+function decided() {
+  verifying.value = false
+  return showResult(true)
 }
 
 async function showResult(saved: boolean) {
@@ -219,18 +219,24 @@ async function showResult(saved: boolean) {
           <th scope="row">EV-{{ report.evidenceId }}</th>
           <td>{{ t(`control.${report.controlCode}`) }}</td>
           <td class="value">{{ required(report.rule) }}</td>
-          <td>{{ report.before === null ? '—' : show(report.controlCode, report.before) }}</td>
+          <td>{{ show(report.controlCode, report.before) }}</td>
           <td>{{ show(report.controlCode, report.observedValue) }}</td>
-          <td>{{ report.deviceRef }}</td>
+          <td>
+            {{ report.deviceRef }}
+            <span v-if="report.wrongDevice" class="pill bad">{{ t('evidence.mismatch') }}</span>
+          </td>
           <td class="test">
             {{ formatJst(new Date(report.testedAt)) }}
             <small>{{ t('gaps.tester') }}: {{ report.tester }}</small>
           </td>
         </tr>
       </DataTable>
+      <div v-if="status !== 'REVIEW_EVIDENCE'" class="more">
+        <button type="button" @click="verify">{{ t('evidence.view') }}</button>
+      </div>
     </section>
 
-    <template v-if="detail.saveFailure">
+    <template v-if="detail.saveFailure && !verifying">
       <FailureMessage :failure="detail.saveFailure" />
       <p v-if="rejectedNames" class="error">
         {{ t('requirements.rejected', { names: rejectedNames }) }}
@@ -255,13 +261,9 @@ async function showResult(saved: boolean) {
       <button v-if="detail.saveFailure" type="button" @click="detail.load(reviewId)">
         {{ t('requirements.reload') }}
       </button>
-      <!-- S07 opens here once it exists. -->
-      <div v-if="status === 'REVIEW_EVIDENCE'">
-        <button type="button" class="primary" disabled :aria-describedby="verifyHint">
-          {{ t('gaps.verify') }}
-        </button>
-        <small :id="verifyHint">{{ t('selected.unavailable') }}</small>
-      </div>
+      <button v-if="status === 'REVIEW_EVIDENCE'" type="button" class="primary" @click="verify">
+        {{ t('gaps.verify') }}
+      </button>
       <ScreenButton
         v-else-if="WORKFLOW[detail.review.status].screen !== 'gaps'"
         :screen="WORKFLOW[detail.review.status].screen"
@@ -283,6 +285,13 @@ async function showResult(saved: boolean) {
       {{ t('dashboard.retry') }}
     </button>
   </div>
+
+  <EvidencePanel
+    v-if="verifying && detail.review?.request?.history.length"
+    :review="detail.review"
+    @close="verifying = false"
+    @decided="decided"
+  />
 
   <ModalDialog
     v-if="order && detail.review"
@@ -344,6 +353,10 @@ async function showResult(saved: boolean) {
 
 .test {
   min-width: 220px;
+}
+
+.more {
+  padding: 14px 19px;
 }
 
 .error {

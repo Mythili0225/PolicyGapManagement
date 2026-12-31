@@ -30,6 +30,7 @@ class EvidenceStorageTest {
 		assertThatExceptionOfType(StorageUnavailableException.class)
 			.isThrownBy(() -> storage.store("a.pdf", new byte[1]));
 		assertThatExceptionOfType(StorageUnavailableException.class).isThrownBy(() -> storage.delete("a.pdf"));
+		assertThatExceptionOfType(StorageUnavailableException.class).isThrownBy(() -> storage.read("a.pdf"));
 	}
 
 }

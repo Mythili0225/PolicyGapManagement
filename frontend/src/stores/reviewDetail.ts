@@ -2,10 +2,13 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 
 import {
+  acceptResponse,
   assessDevice,
   confirmPolicy,
   fetchReview,
+  markEvidence,
   requestCorrection,
+  returnResponse,
   simulateResponse,
 } from '@/services/reviews'
 import type {
@@ -102,11 +105,11 @@ export const useReviewDetailStore = defineStore('reviewDetail', () => {
       return { status, revision, settings, latestRun: run.runId === undefined ? null : run }
     })
 
-  /** S06 */
+  /** S06. The reports of an earlier request do not belong to the new one. */
   const correct = (input: CorrectionInput) =>
     save(async (token, current) => {
       const { status, revision, request } = await requestCorrection(token, current, input)
-      return { status, revision, request }
+      return { status, revision, request, evidence: [] }
     })
 
   /** S06, for the demo only. */
@@ -115,6 +118,31 @@ export const useReviewDetailStore = defineStore('reviewDetail', () => {
       const answer = await simulateResponse(token, current, scenario)
       const { status, revision, request, evidence } = answer
       return { status, revision, request, evidence }
+    })
+
+  /** S07 */
+  const mark = (evidenceId: number, action: 'OPEN' | 'REVIEW') =>
+    save(async (token, current) => {
+      const answer = await markEvidence(token, current, evidenceId, action)
+      const { revision, openedAt, reviewedAt } = answer
+      const evidence = current.evidence.map((report) =>
+        report.evidenceId === evidenceId ? { ...report, openedAt, reviewedAt } : report,
+      )
+      return { revision, evidence }
+    })
+
+  /** S07. The request stays open for a new version. */
+  const returnToIt = (reason: string) =>
+    save(async (token, current) => {
+      const { status, revision, request } = await returnResponse(token, current, reason)
+      return { status, revision, request }
+    })
+
+  /** S07. Leads to a new assessment, which can still have gaps. */
+  const accept = () =>
+    save(async (token, current) => {
+      const { status, revision, latestRun, request } = await acceptResponse(token, current)
+      return { status, revision, latestRun, request }
     })
 
   // Nothing may stay behind when the officer signs out, the session ends or someone else signs in.
@@ -131,5 +159,8 @@ export const useReviewDetailStore = defineStore('reviewDetail', () => {
     assess,
     correct,
     simulate,
+    mark,
+    returnToIt,
+    accept,
   }
 })

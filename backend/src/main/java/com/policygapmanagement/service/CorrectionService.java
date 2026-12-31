@@ -54,9 +54,6 @@ public class CorrectionService {
 
 	private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
-	/** Line breaks and tabs are part of a normal text. */
-	private static final Pattern UNUSABLE = Pattern.compile("[\\p{Cntrl}&&[^\n\t]]");
-
 	private final ReviewRepository reviews;
 
 	private final AssessmentRepository assessments;
@@ -148,10 +145,8 @@ public class CorrectionService {
 		if (dueDate == null || dueDate.isBefore(LocalDate.now(JST))) {
 			rejected.add("dueDate");
 		}
-		String instructions = request.instructions() == null ? ""
-				: request.instructions().replace("\r\n", "\n").strip();
-		if (instructions.isEmpty() || instructions.codePointCount(0, instructions.length()) > MAX_INSTRUCTIONS
-				|| UNUSABLE.matcher(instructions).find()) {
+		String instructions = OfficerText.clean(request.instructions(), MAX_INSTRUCTIONS);
+		if (instructions == null) {
 			rejected.add("instructions");
 		}
 		if (!rejected.isEmpty()) {

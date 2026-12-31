@@ -2,6 +2,7 @@ package com.policygapmanagement.service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,9 @@ import com.policygapmanagement.common.SimulationScenario;
 public class SimulatedIt {
 
 	private static final LocalizedName TESTER = new LocalizedName("Ren Suzuki (simulated)", "鈴木 蓮（架空）");
+
+	/** The other device of {@link SimulationScenario#WRONG_DEVICE}. */
+	static final String OTHER_DEVICE = "PC-999";
 
 	private final boolean enabled;
 
@@ -39,15 +43,17 @@ public class SimulatedIt {
 		if (!enabled) {
 			return List.of();
 		}
-		return requested.contains(ControlCode.LOCK) ? List.of(SimulationScenario.values())
-				: List.of(SimulationScenario.ALL_FIXED);
+		return Stream.of(SimulationScenario.values())
+			.filter(scenario -> scenario != SimulationScenario.LOCK_6 || requested.contains(ControlCode.LOCK))
+			.toList();
 	}
 
-	/** One report for each requested correction. */
+	/** One report for each requested correction. In {@code WRONG_DEVICE}, the first one names another device. */
 	public List<TestReport> test(SimulationScenario scenario, String deviceRef, List<Requested> requested, Instant now) {
 		return requested.stream().map(item -> {
 			String value = observe(scenario, item);
-			return new TestReport(item.itemId(), item.control(), deviceRef, TESTER, now, source(item.control()),
+			boolean wrongDevice = scenario == SimulationScenario.WRONG_DEVICE && item.equals(requested.getFirst());
+			return new TestReport(item.itemId(), item.control(), wrongDevice ? OTHER_DEVICE : deviceRef, TESTER, now, source(item.control()),
 					procedure(item.control()), value, result(item.control(), value));
 		}).toList();
 	}

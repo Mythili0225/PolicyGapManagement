@@ -38,8 +38,11 @@ export interface Run {
   findings: Finding[]
 }
 
-/** What the simulated IT response reports. LOCK_6 leaves the screen lock one minute above its limit. */
-export type Scenario = 'ALL_FIXED' | 'LOCK_6'
+/**
+ * What the simulated IT response reports. LOCK_6 leaves the screen lock one minute above its limit. In
+ * WRONG_DEVICE, one report names another device, so the officer can only return the response.
+ */
+export type Scenario = 'ALL_FIXED' | 'LOCK_6' | 'WRONG_DEVICE'
 
 /** One version of the IT response. */
 export interface ItResponse {
@@ -58,7 +61,13 @@ export interface CorrectionRequest {
   ownerTeam: string
   dueDate: string
   instructions: string
-  items: { itemId: number; controlCode: ControlCode; requestedValue: string }[]
+  /** The previous value is the one that caused the gap. */
+  items: {
+    itemId: number
+    controlCode: ControlCode
+    requestedValue: string
+    previousValue: string
+  }[]
   /** Every version, latest first. */
   history: ItResponse[]
   /** What can be simulated now. Empty if the request waits for no response or the demo is off. */
@@ -72,7 +81,12 @@ export interface Evidence {
   deviceRef: string
   tester: string
   testedAt: string
+  procedure: string
   observedValue: string
+  result: string
+  /** When the officer opened the report, and when they marked it as reviewed. */
+  openedAt: string | null
+  reviewedAt: string | null
 }
 
 /**
@@ -144,6 +158,16 @@ export interface CorrectionInput {
 
 /** Response of POST /api/v1/corrections/{id}/simulate (A09). */
 export type SimulationAnswer = CorrectionAnswer & Pick<ReviewDetail, 'evidence'>
+
+/** Response of PUT /api/v1/evidence/{id}/review (A11). */
+export type MarkAnswer = Pick<ReviewDetail, 'reviewId' | 'revision'> &
+  Pick<Evidence, 'evidenceId' | 'openedAt' | 'reviewedAt'>
+
+/** Response of POST /api/v1/responses/{id}/return (A12). */
+export type ReturnAnswer = CorrectionAnswer
+
+/** Response of POST /api/v1/responses/{id}/accept (A13). The request it closes belongs to the run before. */
+export type AcceptanceAnswer = CorrectionAnswer & { latestRun: Run }
 
 /** What the officer enters on S05. The time is in JST, as a date and time field gives it. */
 export interface AssessmentInput {

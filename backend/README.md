@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06), open its agreement, assess the device (A07), request corrections (A08) and simulate the IT response (A09). The other review APIs are not built yet.
+Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06), open its agreement, assess the device (A07), request corrections (A08), simulate the IT response (A09), read and mark its reports (A10, A11), and return or accept it (A12, A13). The other review APIs are not built yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -54,7 +54,7 @@ curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8081/api/v1/reviews
 | `DB_URL` | JDBC address |
 | `DB_APP_USERNAME`, `DB_APP_PASSWORD` | Runtime account |
 | `DB_MIGRATION_USERNAME`, `DB_MIGRATION_PASSWORD` | Flyway account |
-| `EVIDENCE_STORAGE_CONNECTION_STRING` | Optional. Azure Blob Storage for the test reports. Without it, A09 answers 503. The `local` profile uses Azurite |
+| `EVIDENCE_STORAGE_CONNECTION_STRING` | Optional. Azure Blob Storage for the test reports. Without it, A09 and A10 answer 503. The `local` profile uses Azurite |
 
 With the `local` profile, `application-local.yml` loads them from `backend/.env`. Real environment variables take precedence over that file. Other environments must set the variables themselves.
 
@@ -225,12 +225,12 @@ DELETE /api/v1/session      X-CSRF-TOKEN: <token 2>
 | --- | --- | --- |
 | 401 `AUTH` | M01 | Sign-in failed, not signed in, or the session expired |
 | 403 `DENIED` | M02 | CSRF token missing or wrong, or the role is not allowed |
-| 404 `MISSING` | M03 | No such endpoint, or no such review for this officer |
-| 409 `EVIDENCE` | M07 | A test report is incomplete or for another device |
+| 404 `MISSING` | M03 | No such endpoint, or no such record for this officer. In A10 also a report whose file is missing |
+| 409 `EVIDENCE` | M07 | A test report is incomplete, for another device or not reviewed |
 | 409 `STATE` | M08 | The status of the review does not allow this action |
 | 409 `STALE` | M09 | The review has changed since it was read. `revision` holds the current one, if known |
 | 422 `POLICY` | M04 | The requirements are incomplete or invalid. `fields` names each problem |
-| 422 `REQUEST` | M06 | The body is not valid JSON, or a value is invalid. A07 to A09 name rejected values in `fields` |
+| 422 `REQUEST` | M06 | The body is not valid JSON, or a value is invalid. A07 to A09, A11 and A12 name rejected values in `fields` |
 | 503 `STORAGE` | M10 | The evidence storage does not answer |
 | 500 `SAVE` | M11 | Unexpected failure |
 
@@ -432,7 +432,7 @@ These parts are filled as the review progresses:
 | --- | --- | --- |
 | `settings` | `controlCode`, `observedValue`, `source`, `observedAt`, `verified`. Values are `null` where a draft is incomplete | Settings are recorded |
 | `latestRun` | `runId`, `runNo`, `assessedAt`, `passedCount`, `requiredCount`, and `findings` with `controlCode`, `effectiveValue`, `outcome`, `reason` | The first completed assessment |
-| `request` | `correctionId`, `runId`, `status`, `ownerTeam`, `dueDate`, `instructions`, `items` with `itemId`, `controlCode` and `requestedValue`, the latest `response` with its version, decision and return reason, every response in `history`, latest first, and `scenarios`, which A09 can simulate now | A correction is requested |
+| `request` | `correctionId`, `runId`, `status`, `ownerTeam`, `dueDate`, `instructions`, `items` with `itemId`, `controlCode`, `requestedValue` and the `previousValue` that caused the gap, the latest `response` with its version, decision and return reason, every response in `history`, latest first, and `scenarios`, which A09 can simulate now | A correction is requested |
 | `evidence` | Reports of that response, with `openedAt` and `reviewedAt` | IT responds |
 
 - `policy.frozen` is `true` once any review has confirmed this agreement version. Its rules can then no longer change.
@@ -599,7 +599,7 @@ The report decides which of two answers comes back:
 
 Both also contain `reviewId`, `status`, the new `revision` and `settings`. For the example above, USB, MAIL and LOCK are gaps, and DISK and FIREWALL pass.
 
-A draft can be sent again as often as needed, and each one replaces the last. After an assessment, the settings can no longer change. Later runs will come from accepted corrections (A13). Passing all five checks does not approve the device.
+A draft can be sent again as often as needed, and each one replaces the last. After an assessment, the settings can no longer change. Later runs come from accepted corrections (A13). Passing all five checks does not approve the device.
 
 **Checks, in this order**
 
@@ -687,6 +687,7 @@ X-CSRF-TOKEN: <token from A01 or A02>
 | --- | --- |
 | `ALL_FIXED` | Every requested value |
 | `LOCK_6` | The same, but the screen lock is one minute above its limit. For Client B, that is six minutes. Only available if the lock was requested |
+| `WRONG_DEVICE` | Every requested value, but the first report names the device `PC-999`. An invalid submission for AC-10, which the officer can only return |
 
 The answer is 201 with `reviewId`, `status` (`REVIEW_EVIDENCE`), the new `revision`, `responseId`, `version`, `evidenceIds`, and `request` and `evidence` in the same form as in A05. Nothing is accepted, assessed again or approved.
 
@@ -699,7 +700,7 @@ The answer is 201 with `reviewId`, `status` (`REVIEW_EVIDENCE`), the new `revisi
 | `If-Match` is the current revision of the review, in quotes | 409 `STALE` |
 | The status is `IN_PROGRESS` and the request is open | 409 `STATE` |
 | The scenario is available for this request | 422 `REQUEST` |
-| Each correction has one report, for the assigned device, with a usable time and value | 409 `EVIDENCE` |
+| Each correction has one report, for the assigned device, with a usable time and value. Only `WRONG_DEVICE` may contain one report for `PC-999` | 409 `EVIDENCE` |
 | The files can be stored | 503 `STORAGE` |
 
 **Report files**
@@ -728,7 +729,48 @@ They use their own temporary database and Azurite container, never the local rec
 
 - The list of files to remove is in memory. If the backend stops before removing them, they stay in the storage as unused private files.
 - The PDF names the request, version and control, but not the evidence ID, because that exists only after the files are stored.
-- Reports cannot be opened, returned or accepted yet (A10 to A13).
+
+## Review the evidence (A10 to A13)
+
+| Operation | Body | Answer |
+| --- | --- | --- |
+| A10 `GET /api/v1/evidence/{id}` | | 200 with the PDF, `Cache-Control: no-store, private`. Works for every version of a response and marks nothing |
+| A11 `PUT /api/v1/evidence/{id}/review` | `{"action":"OPEN"}`, later `{"action":"REVIEW"}` | 200 with `reviewId`, `revision`, `evidenceId`, `openedAt` and `reviewedAt` |
+| A12 `POST /api/v1/responses/{id}/return` | `{"reason":"…"}` | 200 with `reviewId`, `status` (`IN_PROGRESS`), `revision`, `responseId`, `version` and `request` |
+| A13 `POST /api/v1/responses/{id}/accept` | None. Any values are ignored | 201 with `reviewId`, `status`, `revision`, `runId`, `passedCount`, `latestRun` and `request` |
+
+`request` and `latestRun` have the same form as in A05. A11 to A13 need the CSRF token and `If-Match` with the current revision. Each one raises the revision by one, so reviewing three reports raises it by six.
+
+**Marks (A11)**
+
+- The browser sends `OPEN` once the report is on the screen. `REVIEW` needs an earlier `OPEN` by the same officer, otherwise the answer is 409 `EVIDENCE`. Repeating either one is a 409 `STATE`.
+- A mark says that the officer has looked at the report. It does not accept it, so an unusable report can be marked too.
+
+**Return (A12)**
+
+- The reason has 1 to 500 characters after trimming. The reports may be unread or unusable.
+- The response becomes `RETURNED`, and the request stays open. The reports and their marks stay as they are. No assessment is created. The next A09 adds a new version without marks.
+
+**Accept (A13)**
+
+1. The request covers every gap of the latest run. Each correction has exactly one report. Each report names the assigned device, a tester, a method, a result, a time that is not in the future and a valid value. This officer has reviewed all of them. Otherwise the answer is 409 `EVIDENCE`, and only a return is possible.
+2. The response becomes `ACCEPTED` and the request `CLOSED`.
+3. All five controls are compared again with the confirmed requirements, by the same code as in A07. The corrected ones use the values of the reports. The others keep the value of the previous run.
+4. The new run and its five findings are saved. The status becomes `READY_FOR_APPROVAL` if all five pass, otherwise `GAPS_FOUND`, which allows another request. Nothing is approved.
+
+A11 to A13 lock the review, and save their changes and audit events in one transaction. The events are `OPENED`, `REVIEWED`, `RETURNED` with the reason, and `ACCEPTED` followed by `RUN_SAVED`. All three refuse an older version or a decided response with 409 `STATE`.
+
+**Tests**
+
+```powershell
+.\mvnw.cmd verify "-Dtest=AssessmentServiceTest,EvidenceStorageTest" "-Dit.test=EvidenceReviewIT"
+```
+
+**Limits**
+
+- The server cannot know whether the officer really saw a report. It relies on the browser to send `OPEN` after displaying it.
+- A mark belongs to one officer. If a review is transferred in between, the new officer has to return the response.
+- A13 checks the data of the reports, not whether their files still exist.
 
 ## Integrity rules and transactions
 

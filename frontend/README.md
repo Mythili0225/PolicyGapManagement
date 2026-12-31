@@ -1,6 +1,6 @@
 # PolicyGapManagement frontend
 
-Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03), confirm its security requirements (S04), assess the device (S05) and request corrections (S06). The other business screens are not built yet.
+Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03), confirm its security requirements (S04), assess the device (S05), request corrections (S06) and review the evidence (S07). The other business screens are not built yet.
 
 Run every command in Windows PowerShell from the `frontend` folder. You need Node.js 26 (or 24.15 and later).
 
@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts`, `requirements.spec.ts`, `device.spec.ts` and `gaps.spec.ts` cover S02 to S06 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
+`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts`, `requirements.spec.ts`, `device.spec.ts`, `gaps.spec.ts` and `evidence.spec.ts` cover S02 to S07 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
 
 `npm run build` also runs the type check and writes to `dist`. `npm run lint:fix` and `npm run format` correct files in place. `npm run test:watch` reruns tests as you edit.
 
@@ -210,12 +210,34 @@ The officer sends all gaps of the latest assessment to the IT team in one reques
 - The request needs a confirmation, because it cannot be changed afterwards. No email or notification is sent.
 - The demo offers only the scenarios that A05 lists in `request.scenarios`. Without any, it is hidden.
 - After a response, the gaps stay open. Only accepted evidence and a new assessment (S07) can close them.
+- A new request starts without reports. Those of the request before no longer belong to it.
 
 **Known limits**
 
-- "Verify evidence" is unavailable until S07 exists. S07 will be a dialog on this screen, so the reports cannot be opened yet.
 - Only the latest request is shown, with all its responses and the reports of the latest one.
 - Leaving the screen or reloading the page discards input that was not saved.
+
+## Evidence review
+
+S07 is a dialog on S06, as in the design, so it has no route. "Verify evidence" opens it. After the decision, "View evidence" opens the same dialog for reading only. See [backend/README.md](../backend/README.md#review-the-evidence-a10-to-a13).
+
+| File                            | Task                                                        |
+| ------------------------------- | ----------------------------------------------------------- |
+| `components/EvidencePanel.vue`  | The dialog: list of reports, marks and both decisions       |
+| `components/EvidenceReport.vue` | One report, with its requirement, values and PDF            |
+| `components/ReturnForm.vue`     | The reason for a return                                     |
+| `components/PdfViewer.vue`      | Loads and shows a PDF. Also used for the agreement on S04   |
+| `utils/evidence.ts`             | Joins each report with its requirement and derives its mark |
+
+- The PDF comes through the API as a blob. No storage address reaches the browser.
+- `OPEN` is sent when the browser has displayed the PDF. Where it cannot show PDFs, it is sent when the officer opens the new tab or the download. If loading fails, nothing is marked.
+- Accepting is unavailable until every report is reviewed, and while a report is missing or names another device. The backend checks all of it again.
+- Both decisions ask first. Accepting never approves the device.
+
+**Known limits**
+
+- The reports of earlier versions are kept and A10 returns them, but A05 describes only those of the latest version. The screen therefore lists only these.
+- A report is one PDF with both languages, so there is no language switch as for the agreement.
 
 ## Languages
 

@@ -233,11 +233,24 @@ class SimulationIT extends ReviewApiTestSupport {
 		assertEvidenceRejected();
 	}
 
+	/** Only one report may name the other device, and only the one the scenario is known for. */
+	@ParameterizedTest
+	@ValueSource(strings = { "PC-998", "PC-999" })
+	void limitsTheWrongDeviceScenario(String device) throws Exception {
+		alter(report -> with(report, report.itemId(), device, null));
+		assertUnchanged(() -> assertError(simulate(2, "WRONG_DEVICE"), 409, "EVIDENCE", "M07"));
+		reset(it);
+		JsonNode answer = json(simulate(2, "WRONG_DEVICE"));
+		assertThat(answer.get("evidence").findValuesAsString("deviceRef")).containsExactly("PC-999", "PC-001",
+				"PC-001");
+		assertThat(answer.get("status").asString()).isEqualTo("REVIEW_EVIDENCE");
+	}
+
 	// Rejected input, access, revision and status
 
 	@ParameterizedTest
 	@NullSource
-	@ValueSource(strings = { "", "all_fixed", "WRONG_DEVICE" })
+	@ValueSource(strings = { "", "all_fixed", "NO_REPORT" })
 	void rejectsUnknownScenarios(String scenario) throws Exception {
 		assertUnchanged(() -> {
 			HttpResponse<String> response = simulate(2, scenario);
@@ -251,7 +264,7 @@ class SimulationIT extends ReviewApiTestSupport {
 		createOfficer();
 		open(SchemaFixture.USB_GAP);
 		JsonNode detail = json(signedIn("test_officer").send("GET", "/api/v1/reviews/" + seed.review(), null));
-		assertThat(detail.at("/request/scenarios").toString()).isEqualTo("[\"ALL_FIXED\"]");
+		assertThat(detail.at("/request/scenarios").toString()).isEqualTo("[\"ALL_FIXED\",\"WRONG_DEVICE\"]");
 		assertUnchanged(() -> assertError(simulate(2, "LOCK_6"), 422, "REQUEST", "M06"));
 	}
 

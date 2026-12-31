@@ -15,7 +15,10 @@ class EvidenceStorageIT {
 	void keepsFilesPrivateAndNeverReplacesThem() {
 		TemporaryStorage azurite = new TemporaryStorage();
 		EvidenceStorage storage = new EvidenceStorage(azurite.connectionString, "evidence");
+		assertThat(storage.read("a/b.pdf")).isEmpty();
 		storage.store("a/b.pdf", new byte[] { 1 });
+		assertThat(storage.read("a/b.pdf")).hasValue(new byte[] { 1 });
+		assertThat(storage.read("a/c.pdf")).isEmpty();
 		assertThat(azurite.publicAccess()).isNull();
 		assertThatExceptionOfType(StorageUnavailableException.class)
 			.isThrownBy(() -> storage.store("a/b.pdf", new byte[] { 2 }));

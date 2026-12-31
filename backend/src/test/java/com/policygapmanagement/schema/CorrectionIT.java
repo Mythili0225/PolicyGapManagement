@@ -60,7 +60,7 @@ class CorrectionIT extends ReviewApiTestSupport {
 				"5");
 		assertThat(request.get("response").isNull()).isTrue();
 		assertThat(request.get("history").isEmpty()).isTrue();
-		assertThat(request.get("scenarios").toString()).isEqualTo("[\"ALL_FIXED\",\"LOCK_6\"]");
+		assertThat(request.get("scenarios").toString()).isEqualTo("[\"ALL_FIXED\",\"LOCK_6\",\"WRONG_DEVICE\"]");
 		assertThat(response.body()).doesNotContain("officer", "assword");
 
 		// Every gap of the run has an item, and nothing else changed.

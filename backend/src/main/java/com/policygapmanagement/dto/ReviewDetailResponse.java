@@ -91,11 +91,12 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 			List<SimulationScenario> scenarios) {
 	}
 
-	public record Item(Long itemId, ControlCode controlCode, String requestedValue) {
+	/** The previous value is the one that caused the gap. */
+	public record Item(Long itemId, ControlCode controlCode, String requestedValue, String previousValue) {
 
 		static Item of(com.policygapmanagement.entity.CorrectionItem item) {
 			return new Item(item.getId(), item.getFinding().getSetting().getRule().getControlCode(),
-					item.getRequestedValue());
+					item.getRequestedValue(), item.getFinding().getEffectiveValue());
 		}
 
 	}

@@ -287,7 +287,11 @@ describe('simulated IT response', () => {
       simulation()
         .findAll('label')
         .map((option) => option.text()),
-    ).toEqual(['すべての是正が完了', '一部のみ是正（画面ロックが上限を1分超過）'])
+    ).toEqual([
+      'すべての是正が完了',
+      '一部のみ是正（画面ロックが上限を1分超過）',
+      '不正な提出（1件のレポートが別の端末 PC-999 のもの）',
+    ])
   })
 
   it('records every correction as done, but accepts nothing', async () => {
@@ -312,8 +316,7 @@ describe('simulated IT response', () => {
     ])
     // The gaps stay open until the officer accepts the evidence in S07.
     expect(totals()).toEqual(['5', '2', '3', '0'])
-    expect(button('証跡を確認').attributes('disabled')).toBeDefined()
-    expect(main()).toContain('この画面は準備中です。')
+    expect(button('証跡を確認').attributes('disabled')).toBeUndefined()
   })
 
   it('can leave the screen lock above its limit', async () => {

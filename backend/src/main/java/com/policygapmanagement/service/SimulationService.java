@@ -178,7 +178,7 @@ public class SimulationService {
 					.map(item -> new Requested(item.getId(), control(item), item.getRequestedValue()))
 					.toList(),
 				now);
-		check(reports, waiting.items(), deviceRef, now);
+		check(reports, waiting.items(), deviceRef, scenario, now);
 
 		Map<Long, CorrectionItem> byId = waiting.items()
 			.stream()
@@ -189,16 +189,24 @@ public class SimulationService {
 			.toList();
 	}
 
-	/** Refuses the whole response unless it has one usable report of the assigned device for each correction. */
+	/**
+	 * Refuses the whole response unless it has one usable report of the assigned device for each correction. Only
+	 * the scenario {@code WRONG_DEVICE} may add a single report of its known other device. That response waits for
+	 * the officer like any other, but A13 never accepts it.
+	 */
 	private static void check(List<TestReport> reports, List<CorrectionItem> requested, String deviceRef,
-			Instant now) {
+			SimulationScenario scenario, Instant now) {
+		boolean mayBeWrong = scenario == SimulationScenario.WRONG_DEVICE;
 		Map<Long, ControlCode> open = requested.stream()
 			.collect(Collectors.toMap(CorrectionItem::getId, SimulationService::control));
 		for (TestReport report : reports) {
 			if (open.remove(report.itemId()) != report.control()) {
 				throw new EvidenceRejectedException("A report answers no open correction");
 			}
-			if (!deviceRef.equals(report.deviceRef())) {
+			if (mayBeWrong && SimulatedIt.OTHER_DEVICE.equals(report.deviceRef())) {
+				mayBeWrong = false;
+			}
+			else if (!deviceRef.equals(report.deviceRef())) {
 				throw new EvidenceRejectedException("The " + report.control() + " report is for another device");
 			}
 			if (report.testedAt().isAfter(now) || !report.control().allowsObservation(report.observedValue())) {

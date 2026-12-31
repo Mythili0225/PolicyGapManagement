@@ -234,7 +234,7 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 		assertThat(request.get("status").asString()).isEqualTo("OPEN");
 		assertThat(request.get("dueDate").asString()).isEqualTo("2027-01-05");
 		assertThat(request.get("items").toString())
-			.isEqualTo("[{\"itemId\":" + first.item() + ",\"controlCode\":\"USB\",\"requestedValue\":\"BLOCKED\"}]");
+			.isEqualTo("[{\"itemId\":" + first.item() + ",\"controlCode\":\"USB\",\"requestedValue\":\"BLOCKED\",\"previousValue\":\"ALLOWED\"}]");
 		// Nothing can be simulated while a response is under review.
 		assertThat(request.get("scenarios").isEmpty()).isTrue();
 		assertThat(request.at("/response/decision").asString()).isEqualTo("PENDING");

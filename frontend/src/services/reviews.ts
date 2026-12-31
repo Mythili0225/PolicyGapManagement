@@ -2,12 +2,15 @@ import { isAxiosError } from 'axios'
 
 import type { ReviewFilters, ReviewList } from '@/types/review'
 import type {
+  AcceptanceAnswer,
   AssessmentAnswer,
   AssessmentInput,
   CorrectionAnswer,
   CorrectionInput,
+  MarkAnswer,
   PolicyConfirmation,
   RequirementsInput,
+  ReturnAnswer,
   ReviewDetail,
   Scenario,
   SimulationAnswer,
@@ -111,13 +114,62 @@ export async function simulateResponse(
   return data
 }
 
+/** A11. OPEN once the report is on the screen, REVIEW when the officer has checked it. */
+export async function markEvidence(
+  token: string,
+  { revision }: ReviewDetail,
+  evidenceId: number,
+  action: 'OPEN' | 'REVIEW',
+): Promise<MarkAnswer> {
+  const { data } = await http.put<MarkAnswer>(
+    `/api/v1/evidence/${evidenceId}/review`,
+    { action },
+    { headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` } },
+  )
+  if (!data.openedAt) throw new Error('The response is not a review mark')
+  return data
+}
+
+/** A12 */
+export async function returnResponse(
+  token: string,
+  { revision, request }: ReviewDetail,
+  reason: string,
+): Promise<ReturnAnswer> {
+  const { data } = await http.post<ReturnAnswer>(
+    `/api/v1/responses/${request?.history[0]?.responseId}/return`,
+    { reason },
+    { headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` } },
+  )
+  if (!data.request) throw new Error('The response is not a returned response')
+  return data
+}
+
+/** A13. Sends no values. The backend compares what the stored reports say. */
+export async function acceptResponse(
+  token: string,
+  { revision, request }: ReviewDetail,
+): Promise<AcceptanceAnswer> {
+  const { data } = await http.post<AcceptanceAnswer>(
+    `/api/v1/responses/${request?.history[0]?.responseId}/accept`,
+    undefined,
+    { headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` } },
+  )
+  if (!data.request || !Array.isArray(data.latestRun?.findings))
+    throw new Error('The response is not an assessment')
+  return data
+}
+
+/** A10. The report of any version, in both languages. */
+export const fetchEvidence = (evidenceId: number) => fetchPdf(`/api/v1/evidence/${evidenceId}`)
+
 /** The agreement PDF of a review. An addition of the prototype, not one of the designed operations. */
-export async function fetchAgreement(reviewId: number, lang: 'ja' | 'en'): Promise<Blob> {
+export const fetchAgreement = (reviewId: number, lang: 'ja' | 'en') =>
+  fetchPdf(`${REVIEWS_URL}/${reviewId}/agreement`, { lang })
+
+async function fetchPdf(url: string, params?: Record<string, string>): Promise<Blob> {
   try {
-    const { data } = await http.get<Blob>(`${REVIEWS_URL}/${reviewId}/agreement`, {
-      params: { lang },
-      responseType: 'blob',
-    })
+    const { data } = await http.get<Blob>(url, { params, responseType: 'blob' })
     if (data.type !== 'application/pdf') throw new Error('The response is not a PDF')
     return data
   } catch (error) {

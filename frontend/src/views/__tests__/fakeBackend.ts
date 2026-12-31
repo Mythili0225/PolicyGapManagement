@@ -161,6 +161,9 @@ export class FakeBackend {
   /** Set to answer the next correction requests or simulations differently. */
   overrideCorrection: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
   overrideSimulation: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  /** Set to answer the next report files, or the next marks and decisions, differently. */
+  overrideFile: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  overrideDecision: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
   /** Correction requests and the reports of their latest response, by review. */
   corrections = new Map<number, { request: CorrectionRequest; evidence: Evidence[] }>()
   /** Results of assessments and drafts, by review. */
@@ -265,9 +268,10 @@ export class FakeBackend {
     const { policy, latestRun } = this.detail(review)
     const items = latestRun!.findings
       .filter((finding) => finding.outcome === 'GAP')
-      .map(({ controlCode }, index) => ({
+      .map(({ controlCode, effectiveValue }, index) => ({
         itemId: index + 1,
         controlCode,
+        previousValue: effectiveValue,
         requestedValue: policy.rules.find((rule) => rule.controlCode === controlCode)!.targetValue,
       }))
     const request: CorrectionRequest = {
@@ -277,8 +281,8 @@ export class FakeBackend {
       items,
       history: [],
       scenarios: items.some((item) => item.controlCode === 'LOCK')
-        ? ['ALL_FIXED', 'LOCK_6']
-        : ['ALL_FIXED'],
+        ? ['ALL_FIXED', 'LOCK_6', 'WRONG_DEVICE']
+        : ['ALL_FIXED', 'WRONG_DEVICE'],
     }
     this.corrections.set(review.reviewId, { request, evidence: [] })
     return this.answer(config, 201, {
@@ -306,9 +310,13 @@ export class FakeBackend {
     const evidence = request.items.map(({ controlCode, requestedValue }, index): Evidence => ({
       evidenceId: 200 + version * 10 + index,
       controlCode,
-      deviceRef: review.deviceRef,
+      deviceRef: scenario === 'WRONG_DEVICE' && !index ? 'PC-999' : review.deviceRef,
       tester: 'Test IT (simulated)',
       testedAt: '2026-12-30T03:00:00Z',
+      procedure: 'Tried it',
+      result: 'It worked',
+      openedAt: null,
+      reviewedAt: null,
       observedValue:
         scenario === 'LOCK_6' && controlCode === 'LOCK'
           ? String(Number(requestedValue) + 1)
@@ -330,6 +338,94 @@ export class FakeBackend {
       evidenceIds: evidence.map((report) => report.evidenceId),
       request: answered,
       evidence,
+    })
+  }
+
+  /** Marks, returns or accepts evidence. Checks what the screen depends on. */
+  private async decide(
+    config: InternalAxiosRequestConfig,
+    action: 'review' | 'return' | 'accept',
+    id: number,
+    body: { action?: string; reason?: string } | undefined,
+    token: string | undefined,
+    ifMatch: string | undefined,
+  ) {
+    if (token !== this.token) return this.error(config, 403, 'DENIED', 'M02')
+    if (this.overrideDecision) return (await this.overrideDecision(config)) as never
+    const [reviewId, { request, evidence }] = [...this.corrections].find(([, entry]) =>
+      action === 'review'
+        ? entry.evidence.some((report) => report.evidenceId === id)
+        : entry.request.history[0]?.responseId === id,
+    )!
+    const review = this.reviews.find((entry) => entry.reviewId === reviewId)!
+    if (ifMatch !== `"${review.revision}"`) return this.error(config, 409, 'STALE', 'M09')
+    if (review.status !== 'REVIEW_EVIDENCE') return this.error(config, 409, 'STATE', 'M08')
+    const now = '2026-12-30T04:00:00Z'
+    if (action === 'review') {
+      const report = evidence.find((entry) => entry.evidenceId === id)!
+      if (body!.action === 'REVIEW' && !report.openedAt)
+        return this.error(config, 409, 'EVIDENCE', 'M07')
+      const mark =
+        body!.action === 'OPEN'
+          ? { openedAt: now, reviewedAt: null }
+          : { openedAt: report.openedAt, reviewedAt: now }
+      const marked = evidence.map((entry) => (entry === report ? { ...entry, ...mark } : entry))
+      this.corrections.set(reviewId, { request, evidence: marked })
+      return this.answer(config, 200, {
+        ...this.save(review, review.status),
+        evidenceId: id,
+        ...mark,
+      })
+    }
+    const [latest, ...earlier] = request.history
+    if (action === 'return') {
+      const returned: CorrectionRequest = {
+        ...request,
+        history: [{ ...latest!, decision: 'RETURNED', returnReason: body!.reason! }, ...earlier],
+        scenarios: ['ALL_FIXED'],
+      }
+      this.corrections.set(reviewId, { request: returned, evidence })
+      return this.answer(config, 200, { ...this.save(review, 'IN_PROGRESS'), request: returned })
+    }
+    if (evidence.some((report) => !report.reviewedAt || report.deviceRef !== review.deviceRef))
+      return this.error(config, 409, 'EVIDENCE', 'M07')
+    const { latestRun, settings, policy } = this.detail(review)
+    const findings = latestRun!.findings.map((finding): Finding => {
+      const report = evidence.find((entry) => entry.controlCode === finding.controlCode)
+      if (!report) return finding
+      const rule = policy.rules.find((entry) => entry.controlCode === finding.controlCode)!
+      const pass =
+        rule.operator === 'LTE'
+          ? Number(report.observedValue) <= Number(rule.targetValue)
+          : report.observedValue === rule.targetValue
+      return {
+        controlCode: finding.controlCode,
+        effectiveValue: report.observedValue,
+        outcome: pass ? 'PASS' : 'GAP',
+      }
+    })
+    const passedCount = findings.filter((finding) => finding.outcome === 'PASS').length
+    const run = { ...latestRun!, runId: 72, runNo: latestRun!.runNo + 1, passedCount, findings }
+    const closed: CorrectionRequest = {
+      ...request,
+      status: 'CLOSED',
+      history: [{ ...latest!, decision: 'ACCEPTED' }, ...earlier],
+    }
+    this.corrections.set(reviewId, { request: closed, evidence })
+    this.recorded.set(reviewId, { settings, latestRun: run })
+    this.reviews = this.reviews.map((entry) =>
+      entry === review ? { ...entry, passedCount, openGapCount: 5 - passedCount } : entry,
+    )
+    const saved = this.save(
+      this.reviews.find((entry) => entry.reviewId === reviewId)!,
+      passedCount === 5 ? 'READY_FOR_APPROVAL' : 'GAPS_FOUND',
+    )
+    return this.answer(config, 201, {
+      ...saved,
+      runId: run.runId,
+      passedCount,
+      latestRun: run,
+      request: closed,
     })
   }
 
@@ -435,6 +531,25 @@ export class FakeBackend {
       const correction = config.url!.match(/^\/api\/v1\/corrections\/(\d+)\/simulate$/)?.[1]
       if (correction)
         return this.simulate(config, Number(correction), body.scenario, token, ifMatch)
+      const [, reportId, marking] =
+        config.url!.match(/^\/api\/v1\/evidence\/(\d+)(\/review)?$/) ?? []
+      if (reportId && marking)
+        return this.decide(config, 'review', Number(reportId), body, token, ifMatch)
+      if (reportId) {
+        if (this.overrideFile) return (await this.overrideFile(config)) as never
+        return this.answer(config, 200, new Blob(['%PDF'], { type: 'application/pdf' }))
+      }
+      const [, responseId, decision] =
+        config.url!.match(/^\/api\/v1\/responses\/(\d+)\/(return|accept)$/) ?? []
+      if (responseId)
+        return this.decide(
+          config,
+          decision as 'return' | 'accept',
+          Number(responseId),
+          body,
+          token,
+          ifMatch,
+        )
       if (review && part === 'agreement') {
         if (this.overrideAgreement) return (await this.overrideAgreement(config)) as never
         return this.answer(config, 200, new Blob(['%PDF'], { type: 'application/pdf' }))
