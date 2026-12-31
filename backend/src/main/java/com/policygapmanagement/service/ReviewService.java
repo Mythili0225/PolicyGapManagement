@@ -99,7 +99,11 @@ public class ReviewService {
 			.orElse(null);
 		Response response = correction == null ? null
 				: responses.findFirstByCorrectionIdOrderByVersionDesc(correction.getId()).orElse(null);
-		return ReviewDetailResponse.of(review, rules.findByPolicyId(review.getPolicy().getId()),
+		Policy policy = review.getPolicy();
+		boolean frozen = review.getConfirmedAt() != null
+				|| reviews.findFrozen(policy.getId());
+		return ReviewDetailResponse.of(review,
+				ReviewDetailResponse.policy(policy, rules.findByPolicyId(policy.getId()), frozen),
 				settings.findByReviewId(reviewId), latestRun,
 				correction == null ? null
 						: ReviewDetailResponse.request(correction,

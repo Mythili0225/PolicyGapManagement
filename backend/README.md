@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03) list their reviews (A04) and read one in detail (A05). The other review APIs are not built yet.
+Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06) and open its agreement. The other review APIs are not built yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -225,6 +225,9 @@ DELETE /api/v1/session      X-CSRF-TOKEN: <token 2>
 | 401 `AUTH` | M01 | Sign-in failed, not signed in, or the session expired |
 | 403 `DENIED` | M02 | CSRF token missing or wrong, or the role is not allowed |
 | 404 `MISSING` | M03 | No such endpoint, or no such review for this officer |
+| 409 `STATE` | M08 | The status of the review does not allow this action |
+| 409 `STALE` | M09 | The review has changed since it was read. `revision` holds the current one, if known |
+| 422 `POLICY` | M04 | The requirements are incomplete or invalid. `fields` names each problem |
 | 422 `REQUEST` | M06 | The body is not valid JSON, or a parameter is invalid |
 | 500 `SAVE` | M11 | Unexpected failure |
 
@@ -407,6 +410,7 @@ With the registered sample data, Client B. The IDs may differ, and three of the 
     "policyId": 2,
     "version": "CNT-002 v1",
     "effectiveDate": "2026-12-01",
+    "frozen": false,
     "rules": [
       { "controlCode": "USB", "clause": "§4.1", "operator": "EQ", "targetValue": "BLOCKED", "unit": null },
       { "controlCode": "LOCK", "clause": "§4.3", "operator": "LTE", "targetValue": "5", "unit": "min" }
@@ -428,6 +432,7 @@ These parts are filled as the review progresses:
 | `request` | `correctionId`, `runId`, `status`, `ownerTeam`, `dueDate`, `instructions`, `items`, and the latest `response` with its version, decision and return reason | A correction is requested |
 | `evidence` | Reports of that response, with `openedAt` and `reviewedAt` | IT responds |
 
+- `policy.frozen` is `true` once any review has confirmed this agreement version. Its rules can then no longer change.
 - Lists are in the order BR-01 to BR-05. Dates are `YYYY-MM-DD` and times are UTC.
 - `request` is the most recent correction request. It stays after the recheck, so compare its `runId` with `latestRun.runId`.
 - Send `revision` as `If-Match` with the next command.
@@ -442,7 +447,7 @@ These parts are filled as the review progresses:
 | `ReviewDetailResponse` | The answer |
 
 - `findByIdAndOfficerId` finds the review only if it belongs to the officer, and loads its assignment and policy with it.
-- Each other kind of record is read with one statement, whatever the number of rows. An unassessed review takes 6 statements and a complete one 11, including the account check.
+- Each other kind of record is read with one statement, whatever the number of rows. An unassessed review takes 7 statements and a complete one 11, including the account check.
 - The transaction is read-only at `REPEATABLE READ`. All statements see the same moment, so the revision always belongs to the details next to it. Commands must keep `READ COMMITTED`, as described under [Integrity rules](#integrity-rules-and-transactions).
 
 **Tests**
@@ -457,6 +462,110 @@ These parts are filled as the review progresses:
 
 - Only the latest run, request and response are returned. Earlier ones stay in the database.
 - Tomcat rejects malformed addresses, such as an ID containing `%00`, with its own 400 page instead of a JSON error.
+
+## Confirm requirements (A06)
+
+`PUT /api/v1/reviews/{id}/policy` saves the officer's corrections to the rules and confirms the agreement version, in one step. This cannot be undone.
+
+```text
+PUT /api/v1/reviews/2/policy
+If-Match: "0"
+X-CSRF-TOKEN: <token from A01 or A02>
+```
+
+```json
+{
+  "version": "CNT-002 v1",
+  "effectiveDate": "2026-12-01",
+  "rules": [
+    { "controlCode": "USB", "clause": "§4.1", "operator": "EQ", "targetValue": "BLOCKED" },
+    { "controlCode": "EMAIL", "clause": "§4.2", "operator": "EQ", "targetValue": "BLOCKED" },
+    { "controlCode": "LOCK", "clause": "§4.3", "operator": "LTE", "targetValue": "5" },
+    { "controlCode": "ENC", "clause": "§4.4", "operator": "EQ", "targetValue": "ENABLED" },
+    { "controlCode": "FW", "clause": "§4.5", "operator": "EQ", "targetValue": "ENABLED" }
+  ],
+  "assignmentVerified": true,
+  "requirementsReviewed": true
+}
+```
+
+The answer is 200 with `reviewId`, `status` (`READY_TO_ASSESS`), the new `revision`, `confirmedAt`, and `policy` in the same form as in A05.
+
+**Checks, in this order**
+
+| Check | If it fails |
+| --- | --- |
+| The review belongs to the officer | 404 `MISSING` |
+| `If-Match` is the current revision, in quotes. A missing or unreadable value fails too | 409 `STALE` |
+| The status is `REVIEW_REQUIREMENTS` | 409 `STATE` |
+| The input follows the rules below | 422 `POLICY` |
+
+| Input | Rule | Name in `fields` |
+| --- | --- | --- |
+| `version` | The agreement version of the review, for the client and project of the assignment | `version` |
+| `effectiveDate` | The date stored for that version, and not after the assignment starts | `effectiveDate` |
+| `rules` | Each of the five controls exactly once, and no others | Control code, or `rules` for an unknown one |
+| `operator` | `LTE` for `LOCK`, `EQ` for the others | Control code |
+| `targetValue` | `USB`, `EMAIL`: `ALLOWED` or `BLOCKED`. `ENC`, `FW`: `ENABLED` or `DISABLED`. `LOCK`: whole minutes from 1 to 60 | Control code |
+| `clause` | 1 to 200 characters, not blank | Control code |
+| `assignmentVerified`, `requirementsReviewed` | Both `true` | The same name |
+
+If another review has already confirmed the version, its rules are frozen. The request succeeds only if every rule is the same as the stored one. Otherwise the differing controls are in `fields`.
+
+**How it works**
+
+`PolicyService.confirm` does everything in one `READ COMMITTED` transaction:
+
+1. Lock the review row and make the checks above.
+2. Take the lock that the V6 triggers use for this policy, then check whether it is frozen. Reviews that share a policy therefore wait for each other.
+3. Write the changed rules.
+4. Set `confirmed_at` and the status. The revision increases by one.
+5. Add one `POLICY_CONFIRMED` audit event. It names the version and each change, such as `LOCK changed from 5 to 10.`
+
+If any step fails, nothing is saved. When the same request arrives twice, the second waits and then gets 409 `STALE`.
+
+**Tests**
+
+```powershell
+.\mvnw.cmd verify "-Dtest=SecurityConfigTest" "-Dit.test=PolicyConfirmationIT"
+```
+
+`PolicyConfirmationIT` uses its own temporary database, never the local records.
+
+**Limits**
+
+- A new agreement version cannot be created, and a confirmed version can never be corrected.
+- The acknowledgements are checked but not stored separately.
+
+## Agreement document (additional endpoint)
+
+`GET /api/v1/reviews/{id}/agreement?lang=en` returns the agreement of a review as a PDF. Use `lang=ja` for Japanese. This endpoint belongs to the prototype and is not one of the designed operations A01 to A16.
+
+| Request | Answer |
+| --- | --- |
+| Own review | 200 `application/pdf`, not cached |
+| Review of another officer, unknown ID, or a version without a document | 404 `MISSING` |
+| `lang` missing, or anything but `en` or `ja` | 422 `REQUEST` |
+| Not signed in | 401 `AUTH` |
+
+The documents are fictional and say so on the first page. They are in `src/main/resources/agreements`, one file per language. `index.json` there links each client, project and version to its files. The backend chooses the file from the stored review, so a request can never name one. It does not start if a listed file is missing.
+
+The PDFs show the original agreement. Correcting a rule in A06 never changes them, and the backend never reads rules from them.
+
+**Changing or adding a document**
+
+1. Edit the agreements in `scripts/agreements/generate.mjs`, and add new ones to `index.json`.
+2. Create the PDFs. This needs Node.js, Chrome or Edge, and the BIZ UDPGothic font that comes with Windows:
+
+   ```powershell
+   node scripts/agreements/generate.mjs
+   ```
+
+3. Run the tests. They compare the PDFs with the sample data and check that the fonts are embedded:
+
+   ```powershell
+   .\mvnw.cmd verify "-Dtest=AgreementDocumentsTest" "-Dit.test=AgreementIT"
+   ```
 
 ## Integrity rules and transactions
 

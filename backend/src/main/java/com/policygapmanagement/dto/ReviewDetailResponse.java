@@ -41,7 +41,8 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 
 	}
 
-	public record Policy(Long policyId, String version, LocalDate effectiveDate, List<Rule> rules) {
+	/** A frozen policy has been confirmed by a review, so its rules can no longer change. */
+	public record Policy(Long policyId, String version, LocalDate effectiveDate, boolean frozen, List<Rule> rules) {
 	}
 
 	public record Rule(ControlCode controlCode, String clause, ComparisonOperator operator, String targetValue,
@@ -116,14 +117,17 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 	}
 
 	public static ReviewDetailResponse of(com.policygapmanagement.entity.Review review,
-			List<com.policygapmanagement.entity.Rule> rules, List<com.policygapmanagement.entity.Setting> settings,
-			Run latestRun, Request request, List<Evidence> evidence) {
-		var policy = review.getPolicy();
+			Policy policy, List<com.policygapmanagement.entity.Setting> settings, Run latestRun, Request request,
+			List<Evidence> evidence) {
 		return new ReviewDetailResponse(review.getId(), review.getStatus(), review.getRevision(),
-				review.getConfirmedAt() != null, review.getConfirmedAt(), Assignment.of(review.getAssignment()),
-				new Policy(policy.getId(), policy.getVersion(), policy.getEffectiveDate(),
-						inOrder(rules, Rule::of, Rule::controlCode)),
+				review.getConfirmedAt() != null, review.getConfirmedAt(), Assignment.of(review.getAssignment()), policy,
 				inOrder(settings, Setting::of, Setting::controlCode), latestRun, request, evidence);
+	}
+
+	public static Policy policy(com.policygapmanagement.entity.Policy policy,
+			List<com.policygapmanagement.entity.Rule> rules, boolean frozen) {
+		return new Policy(policy.getId(), policy.getVersion(), policy.getEffectiveDate(), frozen,
+				inOrder(rules, Rule::of, Rule::controlCode));
 	}
 
 	public static Run run(com.policygapmanagement.entity.Assessment run,

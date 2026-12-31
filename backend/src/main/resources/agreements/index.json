@@ -1,0 +1,4 @@
+[
+  { "clientRef": "Client A", "projectRef": "PRJ-001", "version": "CNT-001 v1", "file": "cnt-001-v1" },
+  { "clientRef": "Client B", "projectRef": "PRJ-002", "version": "CNT-002 v1", "file": "cnt-002-v1" }
+]

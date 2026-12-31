@@ -1,6 +1,6 @@
 # PolicyGapManagement frontend
 
-Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02) and check the client, project, employee and agreement of a review (S03). The other business screens are not built yet.
+Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03) and confirm its security requirements (S04). The other business screens are not built yet.
 
 Run every command in Windows PowerShell from the `frontend` folder. You need Node.js 26 (or 24.15 and later).
 
@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts` and `assignment.spec.ts` cover S02 and S03 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
+`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts` and `requirements.spec.ts` cover S02, S03 and S04 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
 
 `npm run build` also runs the type check and writes to `dist`. `npm run lint:fix` and `npm run format` correct files in place. `npm run test:watch` reruns tests as you edit.
 
@@ -51,12 +51,13 @@ http://localhost:5173/setup shows whether the backend can be reached. It exists 
 
 ## Sign-in
 
-| Path                  | Screen                   | Access             |
-| --------------------- | ------------------------ | ------------------ |
-| `/login`              | S01 Sign in              | Public             |
-| `/home`               | S02 Dashboard            | Signed-in officers |
-| `/projects/:reviewId` | S03 Clients and projects | Signed-in officers |
-| Anything else         | Leads to `/home`         |                    |
+| Path                      | Screen                    | Access             |
+| ------------------------- | ------------------------- | ------------------ |
+| `/login`                  | S01 Sign in               | Public             |
+| `/home`                   | S02 Dashboard             | Signed-in officers |
+| `/projects/:reviewId`     | S03 Clients and projects  | Signed-in officers |
+| `/requirements/:reviewId` | S04 Security requirements | Signed-in officers |
+| Anything else             | Leads to `/home`          |                    |
 
 | File                   | Task                                                       |
 | ---------------------- | ---------------------------------------------------------- |
@@ -114,7 +115,7 @@ Shows the reviews and counts from `GET /api/v1/reviews` (A04, see [backend/READM
 
 **Adding a screen**
 
-Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S04, add a route named `requirements` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry, the next action and the button on S03 then work without further changes.
+Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S05, add a route named `devices` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry, the next action and the button on S04 then work without further changes.
 
 **Known limits**
 
@@ -142,9 +143,33 @@ Shows who and what is under review, from `GET /api/v1/reviews/{id}` (A05, see [b
 
 **Known limits**
 
-- "View security requirements" is unavailable until S04 exists.
-- The officer is asked to compare the assignment, but cannot record the result here.
-- The agreement is shown by version, date and number of controls. The database holds no agreement title or file.
+- The officer compares the assignment here, but confirms it on S04 with the first acknowledgement.
+- The agreement is shown by version, date and number of controls. The document opens on S04.
+
+## Security requirements
+
+The officer compares the five requirements with the agreement, corrects them if needed and confirms them with A06 (see [backend/README.md](../backend/README.md#confirm-requirements-a06)). Confirming cannot be undone.
+
+| File                               | Task                                                             |
+| ---------------------------------- | ---------------------------------------------------------------- |
+| `views/RequirementsView.vue`       | The screen, its draft, the acknowledgements and the confirmation |
+| `components/RequirementsTable.vue` | The five requirements, editable or read-only                     |
+| `components/AgreementViewer.vue`   | The agreement PDF in Japanese or English                         |
+| `components/ModalDialog.vue`       | Dialog frame. Escape closes it                                   |
+| `components/ReviewHeader.vue`      | Progress and summary, shared with S03                            |
+| `utils/controls.ts`                | Allowed values of each control                                   |
+
+- Requirements can be edited until any review confirms the agreement version. After that they are read-only. Another review of the same version can still confirm them unchanged.
+- The clause and the operator are shown but cannot be changed.
+- Both acknowledgements are needed. The backend checks them too.
+- Switching the language keeps the draft.
+- M09 means the review has changed since it was read. M12 means the browser cannot tell whether the confirmation was saved. In both cases, load the latest version before trying again.
+- The PDF is fetched with the session and held in memory. "Open in a new tab" and "Download" are there for browsers that cannot show a PDF inside the page.
+
+**Known limits**
+
+- Leaving the screen or reloading the page discards the draft.
+- The next step, device assessment, is unavailable until S05 exists.
 
 ## Languages
 

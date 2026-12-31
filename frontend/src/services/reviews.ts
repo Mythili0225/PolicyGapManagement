@@ -1,5 +1,7 @@
+import { isAxiosError } from 'axios'
+
 import type { ReviewFilters, ReviewList } from '@/types/review'
-import type { ReviewDetail } from '@/types/reviewDetail'
+import type { PolicyConfirmation, RequirementsInput, ReviewDetail } from '@/types/reviewDetail'
 
 import { http } from './http'
 
@@ -20,4 +22,48 @@ export async function fetchReview(reviewId: string): Promise<ReviewDetail> {
   const { data } = await http.get<ReviewDetail>(`${REVIEWS_URL}/${reviewId}`)
   if (!data.assignment || !data.policy) throw new Error('The response is not a review')
   return data
+}
+
+/** A06. Confirms the version the officer has seen, with the values entered. */
+export async function confirmPolicy(
+  token: string,
+  { reviewId, revision, policy }: ReviewDetail,
+  { targets, ...declarations }: RequirementsInput,
+): Promise<PolicyConfirmation> {
+  const body = {
+    version: policy.version,
+    effectiveDate: policy.effectiveDate,
+    rules: policy.rules.map(({ controlCode, clause, operator }) => ({
+      controlCode,
+      clause,
+      operator,
+      targetValue: String(targets[controlCode]),
+    })),
+    ...declarations,
+  }
+  const { data } = await http.put<PolicyConfirmation>(`${REVIEWS_URL}/${reviewId}/policy`, body, {
+    headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` },
+  })
+  if (!data.policy || !data.confirmedAt) throw new Error('The response is not a confirmation')
+  return data
+}
+
+/** The agreement PDF of a review. An addition of the prototype, not one of the designed operations. */
+export async function fetchAgreement(reviewId: number, lang: 'ja' | 'en'): Promise<Blob> {
+  try {
+    const { data } = await http.get<Blob>(`${REVIEWS_URL}/${reviewId}/agreement`, {
+      params: { lang },
+      responseType: 'blob',
+    })
+    if (data.type !== 'application/pdf') throw new Error('The response is not a PDF')
+    return data
+  } catch (error) {
+    // An error arrives as a file too. Its message key is in the text.
+    if (isAxiosError(error) && error.response?.data instanceof Blob)
+      error.response.data = await error.response.data
+        .text()
+        .then(JSON.parse)
+        .catch(() => null)
+    throw error
+  }
 }

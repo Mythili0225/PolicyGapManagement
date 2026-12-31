@@ -100,6 +100,14 @@ abstract class ReviewApiTestSupport {
 		});
 	}
 
+	/** The new owner cannot sign in. */
+	void transferToAnotherOfficer(Seed seed) {
+		long other = SchemaFixture.insert(owner, """
+				insert into officer (login_name, password_hash, role, active)
+				values ('other_officer', 'unusable', 'SECURITY_OFFICER', true) returning officer_id""");
+		owner.update("update review set officer_id = ? where review_id = ?", other, seed.review());
+	}
+
 	long firstRun(Seed seed, Map<String, String> values) {
 		return transaction.execute(status -> {
 			SchemaFixture.confirm(owner, seed);

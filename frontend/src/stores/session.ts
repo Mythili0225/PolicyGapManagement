@@ -93,5 +93,15 @@ export const useSessionStore = defineStore('session', () => {
     })
   }
 
-  return { officer, csrfToken, failure, pending, refresh, expire, signIn, signOut }
+  return {
+    officer,
+    csrfToken,
+    failure,
+    pending,
+    refresh,
+    expire,
+    signIn,
+    signOut,
+    withToken,
+  }
 })

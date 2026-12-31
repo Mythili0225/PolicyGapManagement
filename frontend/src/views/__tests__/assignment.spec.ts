@@ -121,8 +121,7 @@ describe('clients and projects', () => {
       'ダッシュボードに戻る',
       'セキュリティ要件を確認 →',
     ])
-    expect(button('セキュリティ要件を確認 →').attributes('disabled')).toBeDefined()
-    expect(main()).toContain('この画面は準備中です。')
+    expect(button('セキュリティ要件を確認 →').attributes('disabled')).toBeUndefined()
     expect(new Set(backend.requests.map((request) => request.method))).toEqual(new Set(['get']))
   })
 })
@@ -138,6 +137,7 @@ describe('navigation', () => {
     expect(page.findAll('nav a').map((link) => link.attributes('href'))).toEqual([
       '/home',
       '/projects/13',
+      '/requirements/13',
     ])
     expect(page.get('nav [aria-current=page]').text()).toBe('顧客・プロジェクト')
     await click('ダッシュボードに戻る')

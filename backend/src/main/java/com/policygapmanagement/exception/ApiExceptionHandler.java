@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -51,6 +52,27 @@ public class ApiExceptionHandler {
 	@ExceptionHandler
 	ResponseEntity<ErrorResponse> missing(RecordMissingException ex, HttpServletRequest request) {
 		return errors.response(ErrorCode.MISSING, request);
+	}
+
+	@ExceptionHandler
+	ResponseEntity<ErrorResponse> policyRejected(PolicyRejectedException ex, HttpServletRequest request) {
+		return errors.response(ErrorCode.POLICY, request, null, ex.fields());
+	}
+
+	@ExceptionHandler
+	ResponseEntity<ErrorResponse> wrongState(ReviewStateException ex, HttpServletRequest request) {
+		return errors.response(ErrorCode.STATE, request);
+	}
+
+	@ExceptionHandler
+	ResponseEntity<ErrorResponse> stale(StaleRevisionException ex, HttpServletRequest request) {
+		return errors.response(ErrorCode.STALE, request, ex.revision(), null);
+	}
+
+	/** Another command changed the review while this one was running. */
+	@ExceptionHandler
+	ResponseEntity<ErrorResponse> overtaken(OptimisticLockingFailureException ex, HttpServletRequest request) {
+		return errors.response(ErrorCode.STALE, request);
 	}
 
 	/** An ID in the path that is not a number names no record. Any other wrong type is invalid input. */

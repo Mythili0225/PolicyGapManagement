@@ -68,6 +68,7 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 				"employeeRef":"EMP-002","employeeName":{"en":"Aoi Yamada","ja":"山田 葵"},"deviceRef":"PC-002",\
 				"startDate":"2026-12-01","endDate":null}""");
 		assertThat(body.at("/policy/version").asString()).isEqualTo("CNT-001 v1");
+		assertThat(body.at("/policy/frozen").asBoolean()).isTrue();
 		assertThat(body.at("/policy/effectiveDate").asString()).isEqualTo("2026-11-01");
 		assertThat(texts(body.at("/policy/rules"), "controlCode", "operator", "targetValue")).containsExactly(
 				"USB EQ ALLOWED", "MAIL EQ BLOCKED", "LOCK LTE 10", "DISK EQ ENABLED", "FIREWALL EQ ENABLED");
@@ -95,6 +96,7 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 				"employeeRef":"EMP-001","employeeName":{"en":"Arjun","ja":"アルジュン"},"deviceRef":"PC-001",\
 				"startDate":"2027-01-12","endDate":null}""");
 		assertThat(body.at("/policy/version").asString()).isEqualTo("CNT-002 v1");
+		assertThat(body.at("/policy/frozen").asBoolean()).isFalse();
 		assertThat(texts(body.at("/policy/rules"), "controlCode", "targetValue")).containsExactly("USB BLOCKED",
 				"MAIL BLOCKED", "LOCK 5", "DISK ENABLED", "FIREWALL ENABLED");
 		assertThat(body.get("settings").toString()).isEqualTo("[]");
@@ -269,6 +271,17 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 		assertThat(body.at("/evidence/0/reviewedAt").isNull()).isFalse();
 	}
 
+	/** Its own requirements are still open, but the values can no longer change. */
+	@Test
+	void showsThatAnotherReviewHasFrozenThePolicy() throws Exception {
+		Seed seed = review("Client A", "PC-1");
+		Seed other = transaction.execute(status -> SchemaFixture.sharePolicy(owner, seed));
+		SchemaFixture.confirm(owner, seed);
+		JsonNode body = detail(signedIn("test_officer"), other);
+		assertThat(body.get("confirmed").asBoolean()).isFalse();
+		assertThat(body.at("/policy/frozen").asBoolean()).isTrue();
+	}
+
 	// Database access
 
 	@Test
@@ -284,8 +297,8 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 		Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
 		statistics.clear();
 		detail(browser, small);
-		// Account, review, latest run, request, rules and settings.
-		assertThat(statistics.getPrepareStatementCount()).isEqualTo(6);
+		// Account, review, latest run, request, whether the policy is frozen, rules and settings.
+		assertThat(statistics.getPrepareStatementCount()).isEqualTo(7);
 		statistics.clear();
 		detail(browser, full);
 		// Also findings, latest response, requested items, reports and marks.

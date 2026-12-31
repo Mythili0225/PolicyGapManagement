@@ -35,11 +35,11 @@ public final class SampleDataRegistration {
 
 	static final String LOGIN_NAME = "officer_demo";
 
-	private static final Client CLIENT_A = new Client("Client A", "PRJ-001", "ERP Development", "ERPシステム開発",
+	static final Client CLIENT_A = new Client("Client A", "PRJ-001", "ERP Development", "ERPシステム開発",
 			"EMP-002", "Aoi Yamada", "山田 葵", "PC-002", LocalDate.of(2026, 12, 1), "CNT-001 v1", LocalDate.of(2026, 11, 1),
 			targets("ALLOWED", "BLOCKED", "10", "ENABLED", "ENABLED"));
 
-	private static final Client CLIENT_B = new Client("Client B", "PRJ-002", "Banking System", "銀行システム開発",
+	static final Client CLIENT_B = new Client("Client B", "PRJ-002", "Banking System", "銀行システム開発",
 			"EMP-001", "Arjun", "アルジュン", "PC-001", LocalDate.of(2027, 1, 12), "CNT-002 v1", LocalDate.of(2026, 12, 1),
 			targets("BLOCKED", "BLOCKED", "5", "ENABLED", "ENABLED"));
 
@@ -48,7 +48,7 @@ public final class SampleDataRegistration {
 	private final TransactionTemplate transaction;
 
 	/** Dates are fixed, because a later registration finds existing records by them. */
-	private record Client(String client, String projectRef, String project, String projectJa, String employeeRef,
+	record Client(String client, String projectRef, String project, String projectJa, String employeeRef,
 			String employee, String employeeJa, String device, LocalDate startDate, String version,
 			LocalDate effectiveDate, Map<ControlCode, String> targets) {
 	}

@@ -30,9 +30,14 @@ export interface SignInResponse {
   csrfToken: string
 }
 
+/** M12 comes from the browser: a write may or may not have been saved. */
+export type MessageKey = 'M01' | 'M02' | 'M03' | 'M04' | 'M06' | 'M08' | 'M09' | 'M11' | 'M12'
+
 /** Why a request failed: a message key from the backend, or a problem reaching it. */
 export interface ApiFailure {
-  key: 'M01' | 'M02' | 'M03' | 'M06' | 'M11' | RequestFailure
+  key: MessageKey | RequestFailure
   /** Only for unexpected server failures. The same ID is in the backend log. */
   traceId?: string
+  /** Only for M04: the rejected fields, or the control codes of rejected rules. */
+  fields?: string[]
 }

@@ -216,7 +216,7 @@ describe('selected review', () => {
     try {
       await open()
       const links = page.findAll('nav a').map((link) => link.attributes('href'))
-      expect(links).toEqual(['/home', '/projects/13', '/test-gaps/13'])
+      expect(links).toEqual(['/home', '/projects/13', '/requirements/13', '/test-gaps/13'])
       await click('是正を依頼 →')
       expect(path()).toBe('/test-gaps/13')
     } finally {
@@ -230,11 +230,14 @@ describe('menu', () => {
   it('offers the finished screens and marks the others as unavailable', async () => {
     await open()
     const links = page.findAll('nav a')
-    expect(links.map((link) => link.text())).toEqual(['ダッシュボード', '顧客・プロジェクト'])
+    expect(links.map((link) => link.text())).toEqual([
+      'ダッシュボード',
+      '顧客・プロジェクト',
+      'セキュリティ要件',
+    ])
     expect(links[0]!.attributes('aria-current')).toBe('page')
     const others = page.findAll('nav button')
     expect(others.map((entry) => entry.get('span').text().replace('準備中', '').trim())).toEqual([
-      'セキュリティ要件',
       '配属・端末',
       'ギャップ分析・是正',
       '承認・レポート',

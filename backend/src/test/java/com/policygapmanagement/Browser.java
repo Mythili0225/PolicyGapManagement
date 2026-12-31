@@ -5,8 +5,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
@@ -29,6 +32,9 @@ public final class Browser {
 	public String csrfToken;
 
 	public String contentType = "application/json";
+
+	/** Sent as If-Match. Null sends no header. */
+	public String ifMatch;
 
 	private final int port;
 
@@ -53,6 +59,10 @@ public final class Browser {
 	}
 
 	public HttpResponse<String> send(String method, String path, String body) throws Exception {
+		return send(method, path, body, BodyHandlers.ofString());
+	}
+
+	public <T> HttpResponse<T> send(String method, String path, String body, BodyHandler<T> handler) throws Exception {
 		HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
 			.header("Accept", "text/html, application/json;q=0.5")
 			.method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body));
@@ -65,7 +75,10 @@ public final class Browser {
 		if (csrfToken != null) {
 			request.header("X-CSRF-TOKEN", csrfToken);
 		}
-		HttpResponse<String> response = HTTP.send(request.build(), BodyHandlers.ofString());
+		if (ifMatch != null) {
+			request.header("If-Match", ifMatch);
+		}
+		HttpResponse<T> response = HTTP.send(request.build(), handler);
 		response.headers()
 			.firstValue("Set-Cookie")
 			.ifPresent(cookie -> sessionId = cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';')));
@@ -80,7 +93,14 @@ public final class Browser {
 		assertThat(response.statusCode()).as(response.body()).isEqualTo(status);
 		assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
 		JsonNode error = json(response);
-		assertThat(error.propertyNames()).containsExactlyInAnyOrder("code", "messageKey", "traceId");
+		List<String> names = new ArrayList<>(List.of("code", "messageKey", "traceId"));
+		if (code.equals("POLICY")) {
+			names.add("fields");
+		}
+		if (code.equals("STALE")) {
+			names.add("revision");
+		}
+		assertThat(error.propertyNames()).containsExactlyInAnyOrderElementsOf(names);
 		assertThat(error.get("code").asString()).isEqualTo(code);
 		assertThat(error.get("messageKey").asString()).isEqualTo(messageKey);
 		assertThat(error.get("traceId").asString()).isNotBlank();

@@ -42,6 +42,19 @@ public interface ReviewRepository extends Repository<Review, Long> {
 	Optional<Review> findByIdAndOfficerId(Long id, Long officerId);
 
 	/**
+	 * Loads a review for a command that changes it. Another command for the same review waits until this
+	 * transaction ends, and then sees what it saved. The assignment and policy are read when first used, because
+	 * the runtime account may not lock them.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select r from Review r where r.id = :id and r.officer.id = :officerId")
+	Optional<Review> findForUpdate(Long id, Long officerId);
+
+	/** Whether a review has confirmed the policy, which freezes it for all of them. */
+	@Query("select count(r) > 0 from Review r where r.policy.id = :policyId and r.confirmedAt is not null")
+	boolean findFrozen(Long policyId);
+
+	/**
 	 * Loads a review for a command that leaves the review itself unchanged, such as marking a report. The
 	 * revision still increases by one at commit, so every command invalidates older copies. Do not change the
 	 * returned review: that would increase the revision twice. Use {@link #findByIdAndOfficerId} for that.

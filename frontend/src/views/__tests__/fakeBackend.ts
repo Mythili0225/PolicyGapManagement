@@ -2,6 +2,7 @@ import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios
 
 import { http } from '@/services/http'
 import type { ReviewList, ReviewSummary } from '@/types/review'
+import type { Rule } from '@/types/reviewDetail'
 
 export const officer = {
   officerId: 7,
@@ -57,8 +58,17 @@ export const REVIEWS: ReviewSummary[] = [
   },
 ]
 
+/** The requirements of every made-up agreement. */
+export const RULES: Rule[] = [
+  { controlCode: 'USB', clause: '§4.1', operator: 'EQ', targetValue: 'BLOCKED', unit: null },
+  { controlCode: 'MAIL', clause: '§4.2', operator: 'EQ', targetValue: 'BLOCKED', unit: null },
+  { controlCode: 'LOCK', clause: '§4.3', operator: 'LTE', targetValue: '5', unit: 'min' },
+  { controlCode: 'DISK', clause: '§4.4', operator: 'EQ', targetValue: 'ENABLED', unit: null },
+  { controlCode: 'FIREWALL', clause: '§4.5', operator: 'EQ', targetValue: 'ENABLED', unit: null },
+]
+
 /** The answer of A05 for one of the reviews. Only the first one has an end date. */
-export function detailOf(item: ReviewSummary) {
+export function detailOf(item: ReviewSummary, rules = RULES, frozen = false) {
   const { reviewId, status, revision, passedCount, requiredCount, openGapCount, ...assignment } =
     item
   const confirmed = status !== 'REVIEW_REQUIREMENTS'
@@ -77,7 +87,8 @@ export function detailOf(item: ReviewSummary) {
       policyId: reviewId,
       version: `AGR-${reviewId}`,
       effectiveDate: '2026-11-01',
-      rules: ['USB', 'MAIL', 'LOCK', 'DISK', 'FIREWALL'].map((controlCode) => ({ controlCode })),
+      frozen: frozen || confirmed,
+      rules,
     },
     settings: [],
     latestRun: passedCount === null ? null : { passedCount, requiredCount, openGapCount },
@@ -91,6 +102,7 @@ interface Request {
   url: string
   params: unknown
   token: string | undefined
+  ifMatch: string | undefined
   body: unknown
 }
 
@@ -106,11 +118,28 @@ export class FakeBackend {
   override: Record<string, (config: InternalAxiosRequestConfig) => Promise<never>> = {}
   /** Set to answer the next review details differently. */
   overrideDetail: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  /** Set to answer the next confirmations or agreements differently. */
+  overrideConfirmation: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  overrideAgreement: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  /** Reviews whose agreement another review has confirmed. */
+  frozen: number[] = []
+  /** Rules changed by a confirmation. */
+  private rules = new Map<number, Rule[]>()
   private issued = 1
 
   constructor() {
     // The router scrolls after navigating, which jsdom cannot do.
     window.scrollTo = () => {}
+    // jsdom has no modal dialogs and no object URLs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+    let files = 0
+    URL.createObjectURL = () => `blob:test-${++files}`
+    URL.revokeObjectURL = () => {}
     http.defaults.adapter = (config) => this.handle(config)
   }
 
@@ -164,20 +193,58 @@ export class FakeBackend {
     return this.fail(config, status, { code, messageKey: key, traceId: 'trace-1' })
   }
 
+  private detail(item: ReviewSummary) {
+    return detailOf(item, this.rules.get(item.reviewId), this.frozen.includes(item.reviewId))
+  }
+
+  /** Follows the order of the checks in the real backend. Its rule checks are left to its own tests. */
+  private async confirm(
+    config: InternalAxiosRequestConfig,
+    review: ReviewSummary,
+    body: { rules: Rule[] },
+    token: string | undefined,
+    ifMatch: string | undefined,
+  ) {
+    if (token !== this.token) return this.error(config, 403, 'DENIED', 'M02')
+    if (this.overrideConfirmation) return (await this.overrideConfirmation(config)) as never
+    if (ifMatch !== `"${review.revision}"`) return this.error(config, 409, 'STALE', 'M09')
+    const saved = {
+      ...review,
+      status: 'READY_TO_ASSESS' as const,
+      revision: review.revision + 1,
+    }
+    this.reviews = this.reviews.map((entry) => (entry === review ? saved : entry))
+    this.rules.set(
+      review.reviewId,
+      RULES.map((rule, index) => ({ ...rule, targetValue: body.rules[index]!.targetValue })),
+    )
+    const { reviewId, status, revision, confirmedAt, policy } = this.detail(saved)
+    return this.answer(config, 200, { reviewId, status, revision, confirmedAt, policy })
+  }
+
   private async handle(config: InternalAxiosRequestConfig) {
     const method = config.method!
     const token = AxiosHeaders.from(config.headers).get('X-CSRF-TOKEN')?.toString()
     const body = config.data ? JSON.parse(config.data) : undefined
-    this.requests.push({ method, url: config.url!, params: config.params, token, body })
+    const ifMatch = AxiosHeaders.from(config.headers).get('If-Match')?.toString()
+    this.requests.push({ method, url: config.url!, params: config.params, token, ifMatch, body })
 
     if (this.override[method]) return this.override[method](config)
     if (config.url !== '/api/v1/session') {
       if (!this.signedIn) return this.error(config, 401, 'AUTH', 'M01')
+      const [, target, part] =
+        config.url!.match(/^\/api\/v1\/reviews\/(\d+)\/(policy|agreement)$/) ?? []
+      const review = this.reviews.find((entry) => entry.reviewId === Number(target))
+      if (review && part === 'policy') return this.confirm(config, review, body, token, ifMatch)
+      if (review && part === 'agreement') {
+        if (this.overrideAgreement) return (await this.overrideAgreement(config)) as never
+        return this.answer(config, 200, new Blob(['%PDF'], { type: 'application/pdf' }))
+      }
       const id = config.url!.match(/^\/api\/v1\/reviews\/(\d+)$/)?.[1]
       if (id) {
         if (this.overrideDetail) return (await this.overrideDetail(config)) as never
         const item = this.reviews.find((review) => review.reviewId === Number(id))
-        if (item) return this.answer(config, 200, detailOf(item))
+        if (item) return this.answer(config, 200, this.detail(item))
       }
       if (config.url !== '/api/v1/reviews') return this.error(config, 404, 'MISSING', 'M03')
       if (this.overrideReviews) return (await this.overrideReviews(config)) as never

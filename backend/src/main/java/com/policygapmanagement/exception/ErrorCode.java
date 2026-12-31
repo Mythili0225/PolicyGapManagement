@@ -11,7 +11,13 @@ public enum ErrorCode {
 
 	MISSING(HttpStatus.NOT_FOUND, "M03"),
 
+	POLICY(HttpStatus.UNPROCESSABLE_CONTENT, "M04"),
+
 	REQUEST(HttpStatus.UNPROCESSABLE_CONTENT, "M06"),
+
+	STATE(HttpStatus.CONFLICT, "M08"),
+
+	STALE(HttpStatus.CONFLICT, "M09"),
 
 	SAVE(HttpStatus.INTERNAL_SERVER_ERROR, "M11");
 

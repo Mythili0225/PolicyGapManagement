@@ -5,8 +5,8 @@ import { useRouter } from 'vue-router'
 
 import DetailList from '@/components/DetailList.vue'
 import FailureMessage from '@/components/FailureMessage.vue'
+import ReviewHeader from '@/components/ReviewHeader.vue'
 import ScreenButton from '@/components/ScreenButton.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
 import WorkflowSteps from '@/components/WorkflowSteps.vue'
 import { useReviewDetailStore } from '@/stores/reviewDetail'
 import { useSessionStore } from '@/stores/session'
@@ -64,55 +64,22 @@ const groups = computed(() => {
   <template v-if="detail.review && groups">
     <WorkflowSteps :status="detail.review.status" />
 
-    <section class="summary" :aria-label="t('assignment.summary')">
-      <dl>
-        <div>
-          <dt>{{ t('assignment.client') }}</dt>
-          <dd>{{ detail.review.assignment.clientRef }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('assignment.project') }}</dt>
-          <dd>{{ localize(detail.review.assignment.projectName, locale) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('dashboard.employee') }}</dt>
-          <dd>{{ localize(detail.review.assignment.employeeName, locale) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('dashboard.device') }}</dt>
-          <dd>{{ detail.review.assignment.deviceRef }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('dashboard.passed') }}</dt>
-          <dd v-if="detail.review.latestRun">
-            {{ detail.review.latestRun.passedCount }}/{{ detail.review.latestRun.requiredCount }}
-          </dd>
-          <dd v-else>
-            <span aria-hidden="true">—</span>
-            <span class="sr-only">{{ t('dashboard.notAssessed') }}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>{{ t('dashboard.status') }}</dt>
-          <dd><StatusBadge :status="detail.review.status" /></dd>
-        </div>
-      </dl>
-    </section>
+    <ReviewHeader :review="detail.review" />
 
     <div class="notice" role="note">
       {{ t(detail.review.status === 'APPROVED' ? 'assignment.readOnly' : 'assignment.guidance') }}
     </div>
 
     <div class="cards">
-      <section>
+      <section class="panel">
         <DetailList :title="t('assignment.clientInformation')" :rows="groups.client" />
         <DetailList :title="t('assignment.projectInformation')" :rows="groups.project" />
       </section>
-      <section>
+      <section class="panel">
         <DetailList :title="t('assignment.employeeInformation')" :rows="groups.employee" />
         <DetailList :title="t('assignment.deviceInformation')" :rows="groups.device" />
       </section>
-      <section>
+      <section class="panel">
         <DetailList :title="t('assignment.agreementInformation')" :rows="groups.agreement" />
       </section>
     </div>
@@ -135,57 +102,6 @@ const groups = computed(() => {
 </template>
 
 <style scoped>
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 15vh;
-}
-
-section {
-  padding: 21px 23px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-}
-
-.summary {
-  margin-top: 18px;
-}
-
-.summary dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 0;
-}
-
-.summary dl > div {
-  flex: 1;
-  min-width: 130px;
-}
-
-.summary dt {
-  margin-bottom: 4px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.summary dd {
-  margin: 0;
-  font-weight: bold;
-  overflow-wrap: anywhere;
-}
-
-.notice {
-  margin: 18px 0;
-  padding: 14px 17px;
-  border-left: 4px solid var(--green);
-  border-radius: 5px;
-  background: #e1f2ee;
-}
-
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
@@ -194,33 +110,5 @@ section {
 
 .group + .group {
   margin-top: 22px;
-}
-
-.buttons {
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 20px;
-}
-
-/* As tall as the primary button next to it. */
-.buttons > button {
-  padding: 12px 20px;
-}
-
-@media (max-width: 760px) {
-  section {
-    padding: 15px;
-  }
-
-  .summary dl > div {
-    min-width: 40%;
-  }
-
-  .buttons > button {
-    flex: 1 0 100%;
-  }
 }
 </style>

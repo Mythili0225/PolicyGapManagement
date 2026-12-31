@@ -1,6 +1,7 @@
 package com.policygapmanagement.exception;
 
 import java.io.IOException;
+import java.util.List;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,19 +30,27 @@ public class ApiErrors {
 	}
 
 	public ResponseEntity<ErrorResponse> response(ErrorCode code, HttpServletRequest request) {
+		return response(code, request, null, null);
+	}
+
+	/** Null details are left out. */
+	ResponseEntity<ErrorResponse> response(ErrorCode code, HttpServletRequest request, Long revision,
+			List<String> fields) {
 		// The fixed content type also applies if the client asked for something else, such as HTML.
-		return ResponseEntity.status(code.status()).contentType(MediaType.APPLICATION_JSON).body(body(code, request));
+		return ResponseEntity.status(code.status())
+			.contentType(MediaType.APPLICATION_JSON)
+			.body(body(code, request, revision, fields));
 	}
 
 	public void write(ErrorCode code, HttpServletRequest request, HttpServletResponse response) throws IOException {
 		response.setStatus(code.status().value());
 		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-		response.getOutputStream().write(json.writeValueAsBytes(body(code, request)));
+		response.getOutputStream().write(json.writeValueAsBytes(body(code, request, null, null)));
 	}
 
-	private ErrorResponse body(ErrorCode code, HttpServletRequest request) {
+	private static ErrorResponse body(ErrorCode code, HttpServletRequest request, Long revision, List<String> fields) {
 		log.info("Request rejected: code={} route={} {}", code, request.getMethod(), request.getRequestURI());
-		return new ErrorResponse(code, code.messageKey(), MDC.get(TraceIdFilter.TRACE_ID));
+		return new ErrorResponse(code, code.messageKey(), MDC.get(TraceIdFilter.TRACE_ID), revision, fields);
 	}
 
 }
