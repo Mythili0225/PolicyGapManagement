@@ -194,7 +194,8 @@ describe('device assessment', () => {
     expect(totals()).toEqual(['5', '5', '0', '0'])
     expect(notice()).toContain('まだ承認されていません')
     expect(main()).toContain('承認待ち')
-    expect(button('承認へ進む →').attributes('disabled')).toBeDefined()
+    await click('承認へ進む →')
+    expect(path()).toBe('/approval/12')
   })
 
   it('shows the latest result of a corrected review, with the first value', async () => {

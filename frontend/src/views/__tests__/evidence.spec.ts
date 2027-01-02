@@ -339,8 +339,8 @@ describe('accepting', () => {
     expect(page.findAll('.summary dd').map((value) => value.text())).toContain('5/5')
     expect(main()).toContain('承認待ち')
     expect(main()).toContain('最新の評価にギャップはありません。')
-    // S08 does not exist yet.
-    expect(disabled('承認へ進む →', page)).toBe(true)
+    // The approval is a separate decision on S08.
+    expect(disabled('承認へ進む →', page)).toBe(false)
     await click('ダッシュボードに戻る')
     expect(main()).toContain('5/5')
   })

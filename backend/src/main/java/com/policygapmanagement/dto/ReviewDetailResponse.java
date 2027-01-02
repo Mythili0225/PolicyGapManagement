@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import com.policygapmanagement.common.ApprovalCheck;
 import com.policygapmanagement.common.ComparisonOperator;
 import com.policygapmanagement.common.ControlCode;
 import com.policygapmanagement.common.CorrectionStatus;
@@ -26,10 +27,15 @@ import com.policygapmanagement.common.SimulationScenario;
  * @param latestRun null until the first completed assessment
  * @param request the most recent correction request, or null. Its runId tells which run it belongs to.
  * @param evidence reports of the latest response to that request
+ * @param initialRun the first completed assessment, which is also the latest one if nothing was corrected
+ * @param acceptedEvidence accepted reports of every request, first response first
+ * @param approvalChecks what has to be true before A14 can succeed
+ * @param approval null until the officer approves the device
  */
 public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revision, boolean confirmed,
 		Instant confirmedAt, Assignment assignment, Policy policy, List<Setting> settings, Run latestRun,
-		Request request, List<Evidence> evidence) {
+		Request request, List<Evidence> evidence, Run initialRun, List<AcceptedEvidence> acceptedEvidence,
+		List<Check> approvalChecks, Approval approval) {
 
 	/** The end date is null if none is set. */
 	public record Assignment(String clientRef, String projectRef, LocalizedName projectName, String employeeRef,
@@ -126,12 +132,33 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 
 	}
 
-	public static ReviewDetailResponse of(com.policygapmanagement.entity.Review review,
-			Policy policy, List<com.policygapmanagement.entity.Setting> settings, Run latestRun, Request request,
-			List<Evidence> evidence) {
+	/** A report that settled a gap. The previous value is the one that caused it. */
+	public record AcceptedEvidence(Long correctionId, int version, String previousValue, Evidence report) {
+	}
+
+	public record Check(ApprovalCheck code, boolean passed) {
+	}
+
+	/** The run is the one the officer approved. */
+	public record Approval(Long runId, LocalizedName approvedBy, Instant approvedAt) {
+
+		static Approval of(com.policygapmanagement.entity.Approval approval) {
+			return new Approval(approval.getAssessment().getId(), approval.getOfficer().getOfficerName(),
+					approval.getApprovedAt());
+		}
+
+	}
+
+	/** @param approval null if there is none */
+	public static ReviewDetailResponse of(com.policygapmanagement.entity.Review review, Policy policy,
+			List<com.policygapmanagement.entity.Setting> settings, Run latestRun, Request request,
+			List<Evidence> evidence, Run initialRun, List<AcceptedEvidence> acceptedEvidence,
+			Map<ApprovalCheck, Boolean> checks, com.policygapmanagement.entity.Approval approval) {
 		return new ReviewDetailResponse(review.getId(), review.getStatus(), review.getRevision(),
 				review.getConfirmedAt() != null, review.getConfirmedAt(), Assignment.of(review.getAssignment()), policy,
-				settings(settings), latestRun, request, evidence);
+				settings(settings), latestRun, request, evidence, initialRun, acceptedEvidence,
+				checks.entrySet().stream().map(check -> new Check(check.getKey(), check.getValue())).toList(),
+				approval == null ? null : Approval.of(approval));
 	}
 
 	public static List<Setting> settings(Collection<com.policygapmanagement.entity.Setting> settings) {
@@ -167,9 +194,27 @@ public record ReviewDetailResponse(Long reviewId, ReviewStatus status, long revi
 
 	public static List<Evidence> evidence(List<com.policygapmanagement.entity.Evidence> reports,
 			List<com.policygapmanagement.entity.EvidenceReview> marks) {
-		Map<Long, com.policygapmanagement.entity.EvidenceReview> byReport = marks.stream()
-			.collect(Collectors.toMap(com.policygapmanagement.entity.EvidenceReview::getId, Function.identity()));
+		Map<Long, com.policygapmanagement.entity.EvidenceReview> byReport = byReport(marks);
 		return inOrder(reports, report -> Evidence.of(report, byReport.get(report.getId())), Evidence::controlCode);
+	}
+
+	/** Keeps the order of the responses, each with its controls in order. */
+	public static List<AcceptedEvidence> acceptedEvidence(List<com.policygapmanagement.entity.Evidence> reports,
+			List<com.policygapmanagement.entity.EvidenceReview> marks) {
+		Map<Long, com.policygapmanagement.entity.EvidenceReview> byReport = byReport(marks);
+		return reports.stream()
+			.map(report -> new AcceptedEvidence(report.getResponse().getCorrection().getId(),
+					report.getResponse().getVersion(), report.getItem().getFinding().getEffectiveValue(),
+					Evidence.of(report, byReport.get(report.getId()))))
+			.sorted(Comparator.comparing(AcceptedEvidence::correctionId)
+				.thenComparing(accepted -> accepted.report().controlCode()))
+			.toList();
+	}
+
+	private static Map<Long, com.policygapmanagement.entity.EvidenceReview> byReport(
+			List<com.policygapmanagement.entity.EvidenceReview> marks) {
+		return marks.stream()
+			.collect(Collectors.toMap(com.policygapmanagement.entity.EvidenceReview::getId, Function.identity()));
 	}
 
 	private static <E, D> List<D> inOrder(Collection<E> entities, Function<E, D> convert,

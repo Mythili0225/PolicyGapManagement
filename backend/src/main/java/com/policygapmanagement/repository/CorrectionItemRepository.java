@@ -15,4 +15,8 @@ public interface CorrectionItemRepository extends Repository<CorrectionItem, Lon
 	@EntityGraph(attributePaths = "finding.setting.rule")
 	List<CorrectionItem> findByCorrectionId(Long correctionId);
 
+	/** The items of every request of a review. */
+	@EntityGraph(attributePaths = "finding.setting.rule")
+	List<CorrectionItem> findByCorrectionAssessmentReviewId(Long reviewId);
+
 }

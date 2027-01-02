@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { http } from '@/services/http'
 import { useSessionStore } from '@/stores/session'
+import ApprovalView from '@/views/ApprovalView.vue'
 import AssignmentView from '@/views/AssignmentView.vue'
 import DashboardView from '@/views/DashboardView.vue'
 import DeviceView from '@/views/DeviceView.vue'
@@ -16,7 +17,7 @@ const router = createRouter({
   routes: [
     { path: '/login', name: 'login', component: SignInView },
     { path: '/home', name: 'home', component: DashboardView, meta: { menu: true } },
-    // S03 to S06 show the review in the address, so a reload or a saved link opens the same one.
+    // S03 to S08 show the review in the address, so a reload or a saved link opens the same one.
     {
       path: '/projects/:reviewId',
       name: 'projects',
@@ -42,6 +43,13 @@ const router = createRouter({
       path: '/gaps/:reviewId',
       name: 'gaps',
       component: GapView,
+      props: true,
+      meta: { menu: true },
+    },
+    {
+      path: '/approval/:reviewId',
+      name: 'approval',
+      component: ApprovalView,
       props: true,
       meta: { menu: true },
     },

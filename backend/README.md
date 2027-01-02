@@ -1,6 +1,6 @@
 # PolicyGapManagement backend
 
-Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06), open its agreement, assess the device (A07), request corrections (A08), simulate the IT response (A09), read and mark its reports (A10, A11), and return or accept it (A12, A13). The other review APIs are not built yet.
+Spring Boot 4.2.1 on Java 21. Officers can sign in (A01 to A03), list their reviews (A04), read one in detail (A05), confirm its security requirements (A06), open its agreement, assess the device (A07), request corrections (A08), simulate the IT response (A09), read and mark its reports (A10, A11), return or accept it (A12, A13), approve the device (A14) and export the report (A15). The audit history (A16) is not built yet.
 
 Run every command in Windows PowerShell from the `backend` folder. You need JDK 21 and Docker Desktop. Maven is downloaded by the wrapper.
 
@@ -227,10 +227,10 @@ DELETE /api/v1/session      X-CSRF-TOKEN: <token 2>
 | 403 `DENIED` | M02 | CSRF token missing or wrong, or the role is not allowed |
 | 404 `MISSING` | M03 | No such endpoint, or no such record for this officer. In A10 also a report whose file is missing |
 | 409 `EVIDENCE` | M07 | A test report is incomplete, for another device or not reviewed |
-| 409 `STATE` | M08 | The status of the review does not allow this action |
+| 409 `STATE` | M08 | The status of the review does not allow this action, or a condition of the approval is not met |
 | 409 `STALE` | M09 | The review has changed since it was read. `revision` holds the current one, if known |
 | 422 `POLICY` | M04 | The requirements are incomplete or invalid. `fields` names each problem |
-| 422 `REQUEST` | M06 | The body is not valid JSON, or a value is invalid. A07 to A09, A11 and A12 name rejected values in `fields` |
+| 422 `REQUEST` | M06 | The body is not valid JSON, or a value is invalid. A07 to A09, A11 and A12 name rejected values in `fields`. In A15 also an unknown format or language |
 | 503 `STORAGE` | M10 | The evidence storage does not answer |
 | 500 `SAVE` | M11 | Unexpected failure |
 
@@ -438,6 +438,8 @@ These parts are filled as the review progresses:
 - `policy.frozen` is `true` once any review has confirmed this agreement version. Its rules can then no longer change.
 - Lists are in the order BR-01 to BR-05. Dates are `YYYY-MM-DD` and times are UTC.
 - `request` is the most recent correction request. It stays after the recheck, so compare its `runId` with `latestRun.runId`.
+- `initialRun` is the first assessment, in the same form as `latestRun`. `acceptedEvidence` lists the accepted reports of all requests, each with `correctionId`, `version`, `previousValue` and `report`.
+- `approvalChecks` lists the four conditions of [A14](#approve-and-report-a14-and-a15), each with `code` and `passed`. `approval` has `runId`, `approvedBy` and `approvedAt`, or is null.
 - Send `revision` as `If-Match` with the next command.
 - The storage location of a report, the officer and account data are never returned.
 
@@ -450,7 +452,7 @@ These parts are filled as the review progresses:
 | `ReviewDetailResponse` | The answer |
 
 - `findByIdAndOfficerId` finds the review only if it belongs to the officer, and loads its assignment and policy with it.
-- Each other kind of record is read with one statement, whatever the number of rows. An unassessed review takes 7 statements and a complete one 11, including the account check.
+- Each other kind of record is read with one statement, whatever the number of rows. An unassessed review takes 7 statements and a complete one 14, including the account check.
 - The transaction is read-only at `REPEATABLE READ`. All statements see the same moment, so the revision always belongs to the details next to it. Commands must keep `READ COMMITTED`, as described under [Integrity rules](#integrity-rules-and-transactions).
 
 **Tests**
@@ -463,7 +465,7 @@ These parts are filled as the review progresses:
 
 **Limits**
 
-- Only the latest run and request are returned, and the reports of the latest response. Earlier ones stay in the database.
+- Of the runs, only the first and the latest are returned. Of the requests, only the latest, with the reports of its latest response. The others stay in the database, and the printed report (A15) lists them all.
 - Tomcat rejects malformed addresses, such as an ID containing `%00`, with its own 400 page instead of a JSON error.
 
 ## Confirm requirements (A06)
@@ -771,6 +773,54 @@ A11 to A13 lock the review, and save their changes and audit events in one trans
 - The server cannot know whether the officer really saw a report. It relies on the browser to send `OPEN` after displaying it.
 - A mark belongs to one officer. If a review is transferred in between, the new officer has to return the response.
 - A13 checks the data of the reports, not whether their files still exist.
+
+## Approve and report (A14 and A15)
+
+| Operation | Input | Answer |
+| --- | --- | --- |
+| A14 `POST /api/v1/reviews/{id}/approval` | `{"runId":72,"confirmed":true}`, CSRF token and `If-Match` | 201 with `reviewId`, `status` (`APPROVED`), `revision`, `runId`, `approvedBy` and `approvedAt` |
+| A15 `GET /api/v1/reviews/{id}/report` | `format=csv` or `print`, and `lang=en` or `ja` | 200 with the file, `Cache-Control: no-store, private` |
+
+**Approval (A14)**
+
+`ApprovalRules` decides on these conditions. A05 shows the same results in `approvalChecks`.
+
+| Condition | Holds if |
+| --- | --- |
+| `REQUIREMENTS_CONFIRMED` | The requirements are confirmed |
+| `CONTROLS_PASSED` | The latest run has one finding for each of the five controls, and all are `PASS` |
+| `CORRECTIONS_CLOSED` | No correction request is open |
+| `EVIDENCE_REVIEWED` | Every gap of any run has an accepted and reviewed report for the assigned device. Without gaps, none is needed |
+
+- The status has to be `READY_FOR_APPROVAL`, `confirmed` has to be `true` and `runId` has to be the latest run. If anything is missing, the answer is 409 `STATE` and the log names the failed conditions.
+- The officer comes from the session and the time from the server. The request cannot set them.
+- The review is locked first. The approval, the status, the revision and the `APPROVED` audit event are saved in one transaction. A second request at the same time waits and then gets 409 `STALE`.
+- An approval is final. It does not give anyone access to a project or another system.
+
+**Report (A15)**
+
+| Format | Contents |
+| --- | --- |
+| `csv` | UTF-8 with byte order mark, so that Excel reads Japanese. A header and one row for each control. Every row repeats the data of the review |
+| `print` | HTML page for A4 with the whole correction history. The browser prints it or saves it as a PDF |
+
+- Only an approved review has a report. Otherwise the answer is 409 `STATE`. The review of another officer is a 404.
+- The report describes the approved run and is built from the database on every call. Each call saves one `REPORT_EXPORTED` event with format and language. Status and revision stay the same.
+- Every CSV value is quoted. A value that a spreadsheet could run as a formula starts with an apostrophe, even if spaces come first. The page escapes every value and contains no scripts.
+- Both formats say that the data is fictional and that no laptop was scanned. Neither contains storage locations.
+- The labels are in `src/main/resources/reports`. Text entered by the officer, such as instructions, is not translated.
+
+**Tests**
+
+```powershell
+.\mvnw.cmd verify "-Dtest=ReportCsvTest" "-Dit.test=ApprovalIT,ReportIT"
+```
+
+**Limits**
+
+- There is no stored report number. `REV-` followed by the review ID identifies the report.
+- The server can record that it generated a report, not whether someone printed or saved it.
+- The server creates no PDF of the report. The design asks only for the printable page.
 
 ## Integrity rules and transactions
 

@@ -16,4 +16,7 @@ public interface EvidenceReviewRepository extends Repository<EvidenceReview, Lon
 
 	List<EvidenceReview> findByEvidenceResponseId(Long responseId);
 
+	/** The marks on every report of a review. */
+	List<EvidenceReview> findByEvidenceResponseCorrectionAssessmentReviewId(Long reviewId);
+
 }

@@ -202,34 +202,12 @@ describe('selected review', () => {
     expect(path()).toBe('/projects/12')
   })
 
-  it('leads to a later screen as soon as that screen exists', async () => {
+  it('leads to the approval of a device that meets every requirement', async () => {
     backend.reviews = [{ ...REVIEWS[2]!, status: 'READY_FOR_APPROVAL' }]
     await open()
-    expect(button('承認へ進む →').attributes('disabled')).toBeDefined()
-    expect(hero().text()).toContain('この画面は準備中です。')
-    router.addRoute({
-      path: '/test-approval/:reviewId',
-      name: 'approval',
-      component: { template: '<i />' },
-      meta: { menu: true },
-    })
-    try {
-      await open()
-      const links = page.findAll('nav a').map((link) => link.attributes('href'))
-      expect(links).toEqual([
-        '/home',
-        '/projects/13',
-        '/requirements/13',
-        '/devices/13',
-        '/gaps/13',
-        '/test-approval/13',
-      ])
-      await click('承認へ進む →')
-      expect(path()).toBe('/test-approval/13')
-    } finally {
-      await router.push('/setup')
-      router.removeRoute('approval')
-    }
+    expect(hero().text()).not.toContain('この画面は準備中です。')
+    await click('承認へ進む →')
+    expect(path()).toBe('/approval/13')
   })
 })
 
@@ -243,11 +221,11 @@ describe('menu', () => {
       'セキュリティ要件',
       '配属・端末',
       'ギャップ分析・是正',
+      '承認・レポート',
     ])
     expect(links[0]!.attributes('aria-current')).toBe('page')
     const others = page.findAll('nav button')
     expect(others.map((entry) => entry.get('span').text().replace('準備中', '').trim())).toEqual([
-      '承認・レポート',
       '操作履歴',
     ])
     others.forEach((entry) => {

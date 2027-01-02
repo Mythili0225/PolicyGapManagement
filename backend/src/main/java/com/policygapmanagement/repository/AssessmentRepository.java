@@ -1,5 +1,6 @@
 package com.policygapmanagement.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.repository.Repository;
@@ -13,6 +14,9 @@ public interface AssessmentRepository extends Repository<Assessment, Long> {
 	Assessment save(Assessment assessment);
 
 	Optional<Assessment> findFirstByReviewIdOrderByRunNoDesc(Long reviewId);
+
+	/** Every run, first one first. */
+	List<Assessment> findByReviewIdOrderByRunNo(Long reviewId);
 
 	Optional<Assessment> findByReviewIdAndRunNo(Long reviewId, int runNo);
 

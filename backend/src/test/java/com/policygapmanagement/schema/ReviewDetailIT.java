@@ -55,7 +55,8 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 	void showsTheApprovedReviewOfClientA() throws Exception {
 		JsonNode body = sample("Client A");
 		assertThat(body.propertyNames()).containsExactly("reviewId", "status", "revision", "confirmed", "confirmedAt",
-				"assignment", "policy", "settings", "latestRun", "request", "evidence");
+				"assignment", "policy", "settings", "latestRun", "request", "evidence",
+				"initialRun", "acceptedEvidence", "approvalChecks", "approval");
 		assertThat(body.get("status").asString()).isEqualTo("APPROVED");
 		assertThat(body.get("revision").asLong()).isEqualTo(3);
 		assertThat(body.get("confirmed").asBoolean()).isTrue();
@@ -81,6 +82,12 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 				"MAIL PASS", "LOCK PASS", "DISK PASS", "FIREWALL PASS");
 		assertThat(body.get("request").isNull()).isTrue();
 		assertThat(body.get("evidence").toString()).isEqualTo("[]");
+		assertThat(body.get("initialRun")).isEqualTo(body.get("latestRun"));
+		assertThat(body.get("acceptedEvidence").toString()).isEqualTo("[]");
+		assertThat(texts(body.get("approvalChecks"), "code", "passed")).containsExactly("REQUIREMENTS_CONFIRMED true",
+				"CONTROLS_PASSED true", "CORRECTIONS_CLOSED true", "EVIDENCE_REVIEWED true");
+		assertThat(body.get("approval").toString()).isEqualTo("{\"runId\":" + body.at("/latestRun/runId").asLong()
+				+ ",\"approvedBy\":{\"en\":\"Misaki Sato\",\"ja\":\"佐藤 美咲\"},\"approvedAt\":\"2026-11-17T01:30:00Z\"}");
 	}
 
 	@Test
@@ -103,6 +110,9 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 		assertThat(body.get("latestRun").isNull()).isTrue();
 		assertThat(body.get("request").isNull()).isTrue();
 		assertThat(body.get("evidence").toString()).isEqualTo("[]");
+		assertThat(body.get("initialRun").isNull()).isTrue();
+		assertThat(texts(body.get("approvalChecks"), "passed")).containsOnly("false").hasSize(4);
+		assertThat(body.get("approval").isNull()).isTrue();
 	}
 
 	private JsonNode sample(String client) throws Exception {
@@ -274,6 +284,13 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 		assertThat(body.at("/request/runId").asLong()).isEqualTo(first.run());
 		assertThat(body.at("/request/status").asString()).isEqualTo("CLOSED");
 		assertThat(body.at("/evidence/0/reviewedAt").isNull()).isFalse();
+		assertThat(body.at("/initialRun/runId").asLong()).isEqualTo(first.run());
+		assertThat(body.at("/initialRun/passedCount").asInt()).isEqualTo(4);
+		// Only the accepted version proves the correction.
+		assertThat(body.get("acceptedEvidence")).hasSize(1);
+		assertThat(body.at("/acceptedEvidence/0/version").asInt()).isEqualTo(2);
+		assertThat(body.at("/acceptedEvidence/0/previousValue").asString()).isEqualTo("ALLOWED");
+		assertThat(body.at("/acceptedEvidence/0/report")).isEqualTo(body.at("/evidence/0"));
 	}
 
 	/** Its own requirements are still open, but the values can no longer change. */
@@ -306,8 +323,8 @@ class ReviewDetailIT extends ReviewApiTestSupport {
 		assertThat(statistics.getPrepareStatementCount()).isEqualTo(7);
 		statistics.clear();
 		detail(browser, full);
-		// Also findings, latest response, requested items, reports and marks.
-		assertThat(statistics.getPrepareStatementCount()).isEqualTo(11);
+		// Also findings, latest response, requested items, reports, marks, accepted reports and two approval checks.
+		assertThat(statistics.getPrepareStatementCount()).isEqualTo(14);
 	}
 
 	@Test

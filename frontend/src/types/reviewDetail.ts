@@ -89,6 +89,23 @@ export interface Evidence {
   reviewedAt: string | null
 }
 
+/** A report that settled a gap. The previous value is the one that caused it. */
+export interface AcceptedEvidence {
+  correctionId: number
+  version: number
+  previousValue: string
+  report: Evidence
+}
+
+export type ApprovalCheck =
+  'REQUIREMENTS_CONFIRMED' | 'CONTROLS_PASSED' | 'CORRECTIONS_CLOSED' | 'EVIDENCE_REVIEWED'
+
+export interface Approval {
+  runId: number
+  approvedBy: LocalizedName
+  approvedAt: string
+}
+
 /**
  * Response of GET /api/v1/reviews/{id} (A05), as far as the screens use it. Dates are YYYY-MM-DD, times are
  * ISO 8601 in UTC.
@@ -124,6 +141,14 @@ export interface ReviewDetail {
   /** The most recent request. It can belong to an earlier run. */
   request: CorrectionRequest | null
   evidence: Evidence[]
+  /** The first completed assessment. The same as the latest one if nothing was corrected. */
+  initialRun: Run | null
+  /** Accepted reports of every request, first one first. */
+  acceptedEvidence: AcceptedEvidence[]
+  /** What has to be true before the device can be approved, as the backend sees it. */
+  approvalChecks: { code: ApprovalCheck; passed: boolean }[]
+  /** Null until the device is approved. */
+  approval: Approval | null
 }
 
 /** Response of PUT /api/v1/reviews/{id}/policy (A06). */
@@ -168,6 +193,9 @@ export type ReturnAnswer = CorrectionAnswer
 
 /** Response of POST /api/v1/responses/{id}/accept (A13). The request it closes belongs to the run before. */
 export type AcceptanceAnswer = CorrectionAnswer & { latestRun: Run }
+
+/** Response of POST /api/v1/reviews/{id}/approval (A14). */
+export type ApprovalAnswer = Pick<ReviewDetail, 'reviewId' | 'status' | 'revision'> & Approval
 
 /** What the officer enters on S05. The time is in JST, as a date and time field gives it. */
 export interface AssessmentInput {

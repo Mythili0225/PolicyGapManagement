@@ -3,11 +3,14 @@ import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios
 import { http } from '@/services/http'
 import type { ReviewList, ReviewSummary } from '@/types/review'
 import type {
+  AcceptedEvidence,
+  Approval,
   CorrectionRequest,
   Evidence,
   Finding,
   ReviewDetail,
   Rule,
+  Run,
   Setting,
 } from '@/types/reviewDetail'
 
@@ -76,7 +79,7 @@ export const RULES: Rule[] = [
 
 /** The first controls fail and the others pass. */
 function assessment({ passedCount, requiredCount }: ReviewSummary) {
-  if (passedCount === null) return { settings: [], latestRun: null }
+  if (passedCount === null) return { settings: [], latestRun: null, initialRun: null }
   const failed = requiredCount - passedCount
   const wrong = ['ALLOWED', 'ALLOWED', '15', 'DISABLED', 'DISABLED']
   const findings = RULES.map(({ controlCode, targetValue }, index): Finding => ({
@@ -92,10 +95,8 @@ function assessment({ passedCount, requiredCount }: ReviewSummary) {
     verified: true,
   }))
   const assessedAt = '2026-11-17T01:00:00Z'
-  return {
-    settings,
-    latestRun: { runId: 1, runNo: 1, assessedAt, passedCount, requiredCount, findings },
-  }
+  const run = { runId: 1, runNo: 1, assessedAt, passedCount, requiredCount, findings }
+  return { settings, latestRun: run, initialRun: run }
 }
 
 /** The answer of A05 for one of the reviews. Only the first one has an end date. */
@@ -129,6 +130,11 @@ export function detailOf(item: ReviewSummary, rules = RULES, frozen = false) {
     ...assessment(item),
     request: null,
     evidence: [],
+    acceptedEvidence: [],
+    approval:
+      status === 'APPROVED'
+        ? { runId: 1, approvedBy: officer.name, approvedAt: '2026-11-17T01:30:00Z' }
+        : null,
   }
 }
 
@@ -164,10 +170,17 @@ export class FakeBackend {
   /** Set to answer the next report files, or the next marks and decisions, differently. */
   overrideFile: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
   overrideDecision: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  /** Set to answer the next approvals or generated reports differently. */
+  overrideApproval: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
+  overrideReport: ((config: InternalAxiosRequestConfig) => Promise<unknown>) | null = null
   /** Correction requests and the reports of their latest response, by review. */
   corrections = new Map<number, { request: CorrectionRequest; evidence: Evidence[] }>()
   /** Results of assessments and drafts, by review. */
   recorded = new Map<number, Pick<ReviewDetail, 'settings' | 'latestRun'>>()
+  /** First runs, accepted reports and approvals, by review. */
+  initial = new Map<number, Run>()
+  accepted = new Map<number, AcceptedEvidence[]>()
+  approvals = new Map<number, Approval>()
   /** Reviews whose agreement another review has confirmed. */
   frozen: number[] = []
   /** Rules changed by a confirmation. */
@@ -241,11 +254,60 @@ export class FakeBackend {
   }
 
   private detail(item: ReviewSummary) {
-    return {
-      ...detailOf(item, this.rules.get(item.reviewId), this.frozen.includes(item.reviewId)),
-      ...this.recorded.get(item.reviewId),
-      ...this.corrections.get(item.reviewId),
+    const { reviewId } = item
+    const answer: Omit<ReviewDetail, 'approvalChecks'> = {
+      ...detailOf(item, this.rules.get(reviewId), this.frozen.includes(reviewId)),
+      ...this.recorded.get(reviewId),
+      ...this.corrections.get(reviewId),
+      acceptedEvidence: this.accepted.get(reviewId) ?? [],
     }
+    answer.approval = this.approvals.get(reviewId) ?? answer.approval
+    answer.initialRun = this.initial.get(reviewId) ?? answer.latestRun
+    const { latestRun, request, confirmed } = answer
+    const gaps = answer.initialRun?.findings.filter((finding) => finding.outcome === 'GAP') ?? []
+    const passed = latestRun?.passedCount === 5
+    const approvalChecks: ReviewDetail['approvalChecks'] = [
+      { code: 'REQUIREMENTS_CONFIRMED', passed: confirmed },
+      { code: 'CONTROLS_PASSED', passed },
+      { code: 'CORRECTIONS_CLOSED', passed: !!latestRun && request?.status !== 'OPEN' },
+      {
+        code: 'EVIDENCE_REVIEWED',
+        passed: passed && gaps.length <= answer.acceptedEvidence.length,
+      },
+    ]
+    return { ...answer, approvalChecks }
+  }
+
+  /** Approves like the real backend, as far as the screen depends on it. */
+  private async approve(
+    config: InternalAxiosRequestConfig,
+    review: ReviewSummary,
+    body: { runId: number; confirmed: boolean },
+    token: string | undefined,
+    ifMatch: string | undefined,
+  ) {
+    if (token !== this.token) return this.error(config, 403, 'DENIED', 'M02')
+    if (this.overrideApproval) return (await this.overrideApproval(config)) as never
+    if (ifMatch !== `"${review.revision}"`) return this.error(config, 409, 'STALE', 'M09')
+    const { latestRun, approvalChecks } = this.detail(review)
+    if (
+      review.status !== 'READY_FOR_APPROVAL' ||
+      !body.confirmed ||
+      body.runId !== latestRun?.runId ||
+      approvalChecks.some((check) => !check.passed)
+    )
+      return this.error(config, 409, 'STATE', 'M08')
+    const { name } = officer
+    const approval = { runId: body.runId, approvedBy: name, approvedAt: '2026-12-30T05:00:00Z' }
+    this.approvals.set(review.reviewId, approval)
+    return this.answer(config, 201, { ...this.save(review, 'APPROVED'), ...approval })
+  }
+
+  private async report(config: InternalAxiosRequestConfig, review: ReviewSummary) {
+    if (this.overrideReport) return (await this.overrideReport(config)) as never
+    if (review.status !== 'APPROVED') return this.error(config, 409, 'STATE', 'M08')
+    const type = config.params.format === 'csv' ? 'text/csv' : 'text/html'
+    return this.answer(config, 200, new Blob(['report'], { type: `${type};charset=utf-8` }))
   }
 
   private save(review: ReviewSummary, status: ReviewSummary['status']) {
@@ -413,6 +475,17 @@ export class FakeBackend {
     }
     this.corrections.set(reviewId, { request: closed, evidence })
     this.recorded.set(reviewId, { settings, latestRun: run })
+    if (!this.initial.has(reviewId)) this.initial.set(reviewId, latestRun!)
+    this.accepted.set(reviewId, [
+      ...(this.accepted.get(reviewId) ?? []),
+      ...evidence.map((report) => ({
+        correctionId: request.correctionId,
+        version: latest!.version,
+        previousValue: request.items.find((item) => item.controlCode === report.controlCode)!
+          .previousValue,
+        report,
+      })),
+    ])
     this.reviews = this.reviews.map((entry) =>
       entry === review ? { ...entry, passedCount, openGapCount: 5 - passedCount } : entry,
     )
@@ -522,10 +595,14 @@ export class FakeBackend {
     if (config.url !== '/api/v1/session') {
       if (!this.signedIn) return this.error(config, 401, 'AUTH', 'M01')
       const [, target, part] =
-        config.url!.match(/^\/api\/v1\/reviews\/(\d+)\/(policy|agreement|runs|corrections)$/) ?? []
+        config.url!.match(
+          /^\/api\/v1\/reviews\/(\d+)\/(policy|agreement|runs|corrections|approval|report)$/,
+        ) ?? []
       const review = this.reviews.find((entry) => entry.reviewId === Number(target))
       if (review && part === 'policy') return this.confirm(config, review, body, token, ifMatch)
       if (review && part === 'runs') return this.assess(config, review, body, token, ifMatch)
+      if (review && part === 'approval') return this.approve(config, review, body, token, ifMatch)
+      if (review && part === 'report') return this.report(config, review)
       if (review && part === 'corrections')
         return this.correct(config, review, body, token, ifMatch)
       const correction = config.url!.match(/^\/api\/v1\/corrections\/(\d+)\/simulate$/)?.[1]

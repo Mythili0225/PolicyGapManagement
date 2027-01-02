@@ -25,4 +25,7 @@ public interface ResponseRepository extends Repository<Response, Long> {
 	/** All versions, latest first. */
 	List<Response> findByCorrectionIdOrderByVersionDesc(Long correctionId);
 
+	/** Every version of every request of a review, first one first. */
+	List<Response> findByCorrectionAssessmentReviewIdOrderByCorrectionAssessmentRunNoAscVersionAsc(Long reviewId);
+
 }

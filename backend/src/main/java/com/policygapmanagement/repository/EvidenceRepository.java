@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
+import com.policygapmanagement.common.ResponseDecision;
 import com.policygapmanagement.entity.Evidence;
 
 /** Test reports. They can be added and read, but not changed. */
@@ -28,5 +29,14 @@ public interface EvidenceRepository extends Repository<Evidence, Long> {
 
 	@EntityGraph(attributePaths = "item.finding.setting.rule")
 	List<Evidence> findByResponseId(Long responseId);
+
+	/** The reports of every response of a review, first response first. */
+	@EntityGraph(attributePaths = { "item.finding.setting.rule", "response.correction" })
+	List<Evidence> findByResponseCorrectionAssessmentReviewIdOrderByResponseId(Long reviewId);
+
+	/** The accepted reports of a review, first response first. */
+	@EntityGraph(attributePaths = { "item.finding.setting.rule", "response.correction" })
+	List<Evidence> findByResponseCorrectionAssessmentReviewIdAndResponseDecisionOrderByResponseId(Long reviewId,
+			ResponseDecision decision);
 
 }

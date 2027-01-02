@@ -1,6 +1,6 @@
 # PolicyGapManagement frontend
 
-Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03), confirm its security requirements (S04), assess the device (S05), request corrections (S06) and review the evidence (S07). The other business screens are not built yet.
+Vue 3, TypeScript and Vite. Officers can sign in and out (S01), see their reviews on the dashboard (S02), check the client, project, employee and agreement of a review (S03), confirm its security requirements (S04), assess the device (S05), request corrections (S06), review the evidence (S07), and approve the device and print its report (S08). The audit history (S09) is not built yet.
 
 Run every command in Windows PowerShell from the `frontend` folder. You need Node.js 26 (or 24.15 and later).
 
@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts`, `requirements.spec.ts`, `device.spec.ts`, `gaps.spec.ts` and `evidence.spec.ts` cover S02 to S07 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
+`npm test` runs every test once and needs no backend. To run one file, use `npx vitest run src/views/__tests__/authentication.spec.ts`. `dashboard.spec.ts`, `assignment.spec.ts`, `requirements.spec.ts`, `device.spec.ts`, `gaps.spec.ts`, `evidence.spec.ts` and `approval.spec.ts` cover S02 to S08 in the same way. They all use `fakeBackend.ts`, which follows the session, CSRF and filter rules of the real backend.
 
 `npm run build` also runs the type check and writes to `dist`. `npm run lint:fix` and `npm run format` correct files in place. `npm run test:watch` reruns tests as you edit.
 
@@ -117,7 +117,7 @@ Shows the reviews and counts from `GET /api/v1/reviews` (A04, see [backend/READM
 
 **Adding a screen**
 
-Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S08, add a route named `approval` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry, the next action and the buttons on S05 and S06 then work without further changes.
+Menu entries and the next action are unavailable until a route with their name exists. The names are in `SCREENS` in `utils/workflow.ts`. For S09, add a route named `history` with a `:reviewId` parameter and `meta: { menu: true }`. The menu entry then works without further changes.
 
 **Known limits**
 
@@ -191,7 +191,6 @@ The officer enters the settings IT reported, with their source and time, and sen
 **Known limits**
 
 - Leaving the screen or reloading the page discards input that was not saved.
-- The next step is unavailable until S08 exists, if all five checks passed.
 
 ## Gaps and corrections
 
@@ -238,6 +237,27 @@ S07 is a dialog on S06, as in the design, so it has no route. "Verify evidence" 
 
 - The reports of earlier versions are kept and A10 returns them, but A05 describes only those of the latest version. The screen therefore lists only these.
 - A report is one PDF with both languages, so there is no language switch as for the agreement.
+
+## Approval and reports
+
+S08 shows both assessments, the accepted evidence and the conditions of the approval. After the approval (A14) it is read-only and offers the report (A15). See [backend/README.md](../backend/README.md#approve-and-report-a14-and-a15).
+
+| File                             | Task                                                    |
+| -------------------------------- | ------------------------------------------------------- |
+| `views/ApprovalView.vue`         | The screen, the confirmation and the record of approval |
+| `components/ApprovalSummary.vue` | Results, accepted evidence and conditions               |
+| `components/ReportPanel.vue`     | Language, preview, CSV and printing                     |
+
+- The approval is offered only if the backend reports every condition as met. It needs the checkbox and a second click in the dialog. The backend checks everything again.
+- Reloading the review clears the checkbox, because its content may have changed.
+- The backend records every report it generates, so the screen requests one only when the officer asks for it. Printing uses the preview that is already open.
+- The report follows the language of the screen until the officer chooses another one.
+- To save a PDF, choose "Save as PDF" in the print dialog of the browser.
+
+**Known limits**
+
+- The browser does not tell the screen whether a page was printed or saved.
+- Headers and footers with the date and address come from the browser. They can be turned off in its print dialog.
 
 ## Languages
 

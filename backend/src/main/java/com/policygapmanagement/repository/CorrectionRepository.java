@@ -1,10 +1,12 @@
 package com.policygapmanagement.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
+import com.policygapmanagement.common.CorrectionStatus;
 import com.policygapmanagement.entity.Correction;
 
 /** Correction requests. */
@@ -17,6 +19,11 @@ public interface CorrectionRepository extends Repository<Correction, Long> {
 
 	/** The most recent request of a review, whether or not a later run has passed. */
 	Optional<Correction> findFirstByAssessmentReviewIdOrderByAssessmentRunNoDesc(Long reviewId);
+
+	/** Every request of a review, first one first. */
+	List<Correction> findByAssessmentReviewIdOrderByAssessmentRunNo(Long reviewId);
+
+	List<Correction> findByAssessmentReviewIdAndStatus(Long reviewId, CorrectionStatus status);
 
 	/** The request for the latest run. Empty if that run passed or has no request yet. */
 	@Query("""

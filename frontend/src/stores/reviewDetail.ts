@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 
 import {
   acceptResponse,
+  approveReview,
   assessDevice,
   confirmPolicy,
   fetchReview,
@@ -145,6 +146,14 @@ export const useReviewDetailStore = defineStore('reviewDetail', () => {
       return { status, revision, latestRun, request }
     })
 
+  /** S08. Final: the review can only be read afterwards. */
+  const approve = () =>
+    save(async (token, current) => {
+      const answer = await approveReview(token, current)
+      const { status, revision, runId, approvedBy, approvedAt } = answer
+      return { status, revision, approval: { runId, approvedBy, approvedAt } }
+    })
+
   // Nothing may stay behind when the officer signs out, the session ends or someone else signs in.
   watch(() => session.officer?.officerId, clear, { flush: 'sync' })
 
@@ -162,5 +171,6 @@ export const useReviewDetailStore = defineStore('reviewDetail', () => {
     mark,
     returnToIt,
     accept,
+    approve,
   }
 })

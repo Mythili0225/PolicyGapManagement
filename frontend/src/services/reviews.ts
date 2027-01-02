@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios'
 import type { ReviewFilters, ReviewList } from '@/types/review'
 import type {
   AcceptanceAnswer,
+  ApprovalAnswer,
   AssessmentAnswer,
   AssessmentInput,
   CorrectionAnswer,
@@ -160,17 +161,43 @@ export async function acceptResponse(
   return data
 }
 
+/** A14. Names the assessment the officer has seen. The backend adds who approved it, and when. */
+export async function approveReview(
+  token: string,
+  { reviewId, revision, latestRun }: ReviewDetail,
+): Promise<ApprovalAnswer> {
+  const { data } = await http.post<ApprovalAnswer>(
+    `${REVIEWS_URL}/${reviewId}/approval`,
+    { runId: latestRun?.runId, confirmed: true },
+    { headers: { 'X-CSRF-TOKEN': token, 'If-Match': `"${revision}"` } },
+  )
+  if (!data.approvedAt) throw new Error('The response is not an approval')
+  return data
+}
+
+/** A15. The backend generates the report and records that, so call it only when the officer asks for one. */
+export const fetchReport = (reviewId: number, format: 'csv' | 'print', lang: 'ja' | 'en') =>
+  fetchFile(`${REVIEWS_URL}/${reviewId}/report`, format === 'csv' ? 'text/csv' : 'text/html', {
+    format,
+    lang,
+  })
+
 /** A10. The report of any version, in both languages. */
-export const fetchEvidence = (evidenceId: number) => fetchPdf(`/api/v1/evidence/${evidenceId}`)
+export const fetchEvidence = (evidenceId: number) =>
+  fetchFile(`/api/v1/evidence/${evidenceId}`, 'application/pdf')
 
 /** The agreement PDF of a review. An addition of the prototype, not one of the designed operations. */
 export const fetchAgreement = (reviewId: number, lang: 'ja' | 'en') =>
-  fetchPdf(`${REVIEWS_URL}/${reviewId}/agreement`, { lang })
+  fetchFile(`${REVIEWS_URL}/${reviewId}/agreement`, 'application/pdf', { lang })
 
-async function fetchPdf(url: string, params?: Record<string, string>): Promise<Blob> {
+async function fetchFile(
+  url: string,
+  type: string,
+  params?: Record<string, string>,
+): Promise<Blob> {
   try {
     const { data } = await http.get<Blob>(url, { params, responseType: 'blob' })
-    if (data.type !== 'application/pdf') throw new Error('The response is not a PDF')
+    if (data.type.split(';')[0] !== type) throw new Error(`The response is not ${type}`)
     return data
   } catch (error) {
     // An error arrives as a file too. Its message key is in the text.
